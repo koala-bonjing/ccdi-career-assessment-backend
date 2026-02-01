@@ -36,12 +36,6 @@ app.get("/", (req, res) => {
   res.status(200).json({
     status: "success",
     message: "Welcome to the CCDI Evaluation API",
-    endpoints: {
-      evaluations: "/api/evaluations",
-      saveEvaluation: "/api/save-evaluation",
-      getEvaluations: "/api/get-evaluation",
-      evaluateAssessment: "/api/evaluate-assessment",
-    },
     timestamp: new Date().toISOString(),
   });
 });
