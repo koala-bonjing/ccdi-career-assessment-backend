@@ -3,6 +3,11 @@ const mongoose = require("mongoose");
 
 const questionSchema = new mongoose.Schema(
   {
+    id: {  // ✅ ADD THIS FIELD
+      type: String,
+      unique: true,
+      sparse: true,
+    },
     questionText: {
       type: String,
       required: true,
@@ -11,6 +16,7 @@ const questionSchema = new mongoose.Schema(
     category: {
       type: String,
       enum: [
+        "foundationalAssessment",  // ✅ ADD THIS
         "academicAptitude",
         "technicalSkills",
         "careerInterest",
@@ -19,21 +25,24 @@ const questionSchema = new mongoose.Schema(
       ],
       required: true,
     },
-    // NEW FIELD: For LearningStyleSection grouping
     subCategory: {
       type: String,
       enum: [
+        "prerequisites",  // ✅ ADD THESE THREE
+        "studyHabits",
+        "problemSolving",
         "Learning Preferences",
         "Work Style Preferences", 
         "Financial & Time Resources",
         "Career Goals & Logistics",
-        null, // For questions that don't need sub-category
+        null,
       ],
       default: null,
     },
     program: {
       type: String,
       enum: [
+        "ALL",  // ✅ ADD THIS for foundational questions
         "BSCS",
         "BSIT",
         "BSIS",
@@ -57,6 +66,10 @@ const questionSchema = new mongoose.Schema(
         "Agree",
         "Strongly Agree",
       ],
+    },
+    helperText: {  // ✅ ADD THIS FIELD
+      type: String,
+      default: null,
     },
     isActive: {
       type: Boolean,
