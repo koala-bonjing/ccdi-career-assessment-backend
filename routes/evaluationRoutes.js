@@ -8,7 +8,7 @@ const Question = require("../models/Question");
 
 const genAI = new GoogleGenerativeAI(process.env.VITE_GEMINI_API_KEY);
 
-// ✅ 1. Updated to handle the crash and map by both ID and Text
+// ✅ 1. FETCH ANSWER KEY (Safe from crashes & supports text/ID mapping)
 async function getFoundationalAnswerKey() {
   try {
     const questions = await Question.find({
@@ -16,57 +16,44 @@ async function getFoundationalAnswerKey() {
       isActive: true,
     });
 
-    const idMap = {};
-    const textMap = {};
-
+    const answerKey = [];
     questions.forEach((q) => {
-      // Safety check: ensure q and q._id exist before calling toString()
+      // DEFENSIVE CHECK: Ensure question and ID exist
       if (q && q._id) {
-        const qId = q._id.toString();
-        const correct = q.correctAnswer || "";
-        const qText = (q.questionText || "").trim();
-
-        idMap[qId] = correct;
-        textMap[qText] = correct; // Store by text so we can find it if frontend sends text
+        answerKey.push({
+          id: q._id.toString(),
+          text: (q.questionText || "").trim(),
+          correct: (q.correctAnswer || "").trim(),
+          subCategory: q.subCategory || "general",
+        });
       }
     });
-
-    return { idMap, textMap, total: questions.length };
+    return answerKey;
   } catch (error) {
-    console.error("Error fetching answer key:", error);
-    return { idMap: {}, textMap: {}, total: 0 };
+    console.error("❌ Error fetching answer key:", error);
+    return [];
   }
 }
 
-// ✅ 2. Updated to look up answers by ID OR by Question Text
+// ✅ 2. CALCULATE SCORE (Matches answers using either ID or Question Text)
 async function calculateFoundationalScore(studentAnswers) {
-  const { idMap, textMap, total } = await getFoundationalAnswerKey();
+  const answerKey = await getFoundationalAnswerKey();
 
-  if (total === 0) return { score: 0, correctCount: 0, totalQuestions: 0 };
+  if (answerKey.length === 0) {
+    return { score: 0, correctCount: 0, totalQuestions: 0, results: [] };
+  }
 
   let correctCount = 0;
   const results = [];
 
-  // We loop through the expected answers
-  // We check if the student provided an answer for that ID or that Text
-  const questions = await Question.find({
-    category: "foundationalAssessment",
-    isActive: true,
-  });
-
-  questions.forEach((q) => {
-    const qId = q._id.toString();
-    const qText = (q.questionText || "").trim();
-
-    // LOOKUP: Check if answer exists under the ID or the Text
-    const studentAnswer = studentAnswers[qId] || studentAnswers[qText];
+  answerKey.forEach((q) => {
+    // LOOKUP: Try ID first, then Question Text (handles your frontend keys)
+    const studentAnswer = studentAnswers[q.id] || studentAnswers[q.text];
 
     const normalizedStudent = String(studentAnswer || "")
       .trim()
       .toLowerCase();
-    const normalizedCorrect = String(q.correctAnswer || "")
-      .trim()
-      .toLowerCase();
+    const normalizedCorrect = String(q.correct).trim().toLowerCase();
 
     const isCorrect = normalizedStudent === normalizedCorrect;
 
@@ -75,121 +62,67 @@ async function calculateFoundationalScore(studentAnswers) {
     }
 
     results.push({
-      questionId: qId,
+      questionId: q.id,
+      questionText: q.text,
+      studentAnswer: studentAnswer || "Not Answered",
+      correctAnswer: q.correct,
+      subCategory: q.subCategory,
       isCorrect: isCorrect,
     });
   });
 
-  const scorePercent = Math.round((correctCount / total) * 100);
+  const totalQuestions = answerKey.length;
+  const scorePercent = Math.round((correctCount / totalQuestions) * 100);
 
   return {
     score: scorePercent,
     correctCount: correctCount,
-    totalQuestions: total,
+    totalQuestions: totalQuestions,
     wrongAnswers: results.filter((r) => !r.isCorrect).map((r) => r.questionId),
+    detailedResults: results,
   };
 }
+
+// ✅ 3. ANALYZE CATEGORIES (Maps foundational performance to 0-5 scales)
 async function analyzePrerequisites(foundationalDetails) {
-  const score = foundationalDetails.score;
-  const scaleValue = Math.round(score / 20); // Converts 0-100% to 0-5 scale
+  if (!foundationalDetails) return null;
+
+  const results = foundationalDetails.detailedResults || [];
+
+  const getCatScore = (catName) => {
+    const catQuestions = results.filter((r) => r.subCategory === catName);
+    if (catQuestions.length === 0)
+      return Math.round(foundationalDetails.score / 20);
+    const correct = catQuestions.filter((r) => r.isCorrect).length;
+    return Math.round((correct / catQuestions.length) * 5);
+  };
+
+  const mathScore = getCatScore("math") || getCatScore("prerequisites");
+  const techScore = getCatScore("technical") || getCatScore("problemSolving");
+  const commsScore = getCatScore("communication");
+  const timeScore = getCatScore("studyHabits") || 3;
+
+  const overallScore = Math.round(
+    (mathScore + techScore + commsScore + timeScore) / 4,
+  );
 
   return {
     summary: `Student shows foundational readiness`,
-    mathScore: scaleValue,
-    technicalScore: scaleValue,
-    communicationScore: scaleValue,
-    timeScore: scaleValue,
-    overallScore: scaleValue,
-    warnings: score < 50 ? ["Foundational gaps detected"] : [],
+    mathScore,
+    technicalScore: techScore,
+    communicationScore: commsScore,
+    timeScore,
+    overallScore,
+    warnings:
+      foundationalDetails.score < 50 ? ["Foundational gaps detected"] : [],
     recommendations:
-      score < 70 ? ["Review core concepts before starting classes"] : [],
+      foundationalDetails.score < 70
+        ? ["Review core technical and math concepts"]
+        : [],
   };
 }
-// Save evaluation results
-router.post("/save-evaluation", async (req, res) => {
-  try {
-    const {
-      userId,
-      userName,
-      userEmail,
-      evaluation,
-      detailedEvaluation,
-      recommendations,
-      recommendedCourse,
-      percent,
-      programScores,
-    } = req.body;
 
-    if (!userId || !recommendedCourse || !percent) {
-      return res.status(400).json({
-        success: false,
-        message:
-          "Missing required fields: userId, recommendedCourse, or percent",
-      });
-    }
-
-    const evaluationDoc = new Evaluation({
-      userId,
-      userName: userName || "Anonymous User",
-      userEmail: userEmail || "",
-      evaluation: evaluation || "No evaluation details provided",
-      detailedEvaluation:
-        detailedEvaluation || "No evaluation details provided",
-      recommendations: recommendations || "No specific recommendations",
-      recommendedCourse,
-      percent,
-      programScores: programScores || {},
-      submissionDate: new Date(),
-    });
-
-    await evaluationDoc.save();
-
-    console.log("✅ Evaluation saved for user:", userId);
-    res.status(201).json({
-      success: true,
-      message: "Evaluation saved successfully",
-      evaluationId: evaluationDoc._id,
-      data: evaluationDoc,
-    });
-  } catch (error) {
-    console.error("❌ Error saving evaluation:", error);
-    res.status(500).json({
-      success: false,
-      message: "Failed to save evaluation",
-      error: error.message,
-    });
-  }
-});
-
-router.get("/get-evaluations/:userId", async (req, res) => {
-  try {
-    const { userId } = req.params;
-
-    if (!mongoose.Types.ObjectId.isValid(userId)) {
-      return res
-        .status(400)
-        .json({ success: false, message: "Invalid ID format" });
-    }
-
-    const evaluations = await Evaluation.find({ userId: userId }).sort({
-      submissionDate: -1,
-    });
-
-    return res.status(200).json({
-      success: true,
-      count: evaluations.length,
-      data: evaluations,
-    });
-  } catch (error) {
-    console.error("🔥 Backend Error:", error);
-    return res.status(500).json({
-      success: false,
-      message: "Internal Server Error",
-      error: error.message,
-    });
-  }
-});
-
+// ✅ AI FORMATTING HELPERS
 function flattenAnswers(nested) {
   const flat = {};
   if (nested.academicAptitude)
@@ -223,31 +156,21 @@ function formatAnswers(flat) {
     .join("\n");
 }
 
-// ✅ MAIN EVALUATION ROUTE - WITH DATABASE INTEGRATION
+// ✅ MAIN EVALUATION ROUTE
 router.post("/evaluate-assessment", async (req, res) => {
   console.log("🎯 /api/evaluate-assessment endpoint hit!");
-  console.log("📦 Request body:", JSON.stringify(req.body, null, 2));
 
   try {
     const { userId, fullName, email, preferredCourse, answers, programScores } =
       req.body;
 
     if (!userId || !answers) {
-      console.error("❌ Validation failed: Missing userId or answers");
       return res.status(400).json({ error: "Missing required fields" });
     }
 
     const flatAnswers = flattenAnswers(answers);
     const formatted = formatAnswers(flatAnswers);
 
-    if (!formatted.trim()) {
-      console.error("❌ No valid answers after formatting");
-      return res.status(400).json({ error: "No valid answers provided" });
-    }
-
-    console.log("📝 Formatted answers length:", formatted.length);
-
-    // Calculate foundational assessment scores if available
     let foundationalSection = "";
     let prereqAnalysis = null;
     let foundationalScore = 0;
@@ -260,22 +183,13 @@ router.post("/evaluate-assessment", async (req, res) => {
     ) {
       console.log("🔍 Analyzing Foundational Assessment...");
 
-      // ✅ AWAIT async functions
-      prereqAnalysis = await analyzePrerequisites(
-        answers.foundationalAssessment,
-      );
       foundationalDetails = await calculateFoundationalScore(
         answers.foundationalAssessment,
       );
+      prereqAnalysis = await analyzePrerequisites(foundationalDetails);
 
       foundationalScore = foundationalDetails.score;
       weaknesses = foundationalDetails.wrongAnswers;
-
-      console.log(`\n🎯 FINAL FOUNDATIONAL SCORE: ${foundationalScore}%`);
-      console.log(`📉 Weaknesses: ${weaknesses.length} questions incorrect`);
-      console.log(
-        `📈 Strengths: ${foundationalDetails.correctCount} questions correct`,
-      );
 
       foundationalSection = `
 FOUNDATIONAL ASSESSMENT:
@@ -285,11 +199,6 @@ FOUNDATIONAL ASSESSMENT:
 - Communication Skills: ${prereqAnalysis.communicationScore}/5
 - Time Commitment: ${prereqAnalysis.timeScore}/5
 - Overall Readiness: ${prereqAnalysis.overallScore}/5
-
-${prereqAnalysis.warnings.length > 0 ? "AREAS NEEDING ATTENTION:\n" + prereqAnalysis.warnings.map((w) => `  - ${w}`).join("\n") + "\n" : ""}
-${prereqAnalysis.recommendations.length > 0 ? "PREPARATION RECOMMENDATIONS:\n" + prereqAnalysis.recommendations.map((r) => `  - ${r}`).join("\n") + "\n" : ""}
-
-Note: Student answered ${foundationalDetails.correctCount} out of ${foundationalDetails.totalQuestions} prerequisite questions correctly, indicating ${foundationalScore >= 70 ? "strong" : foundationalScore >= 50 ? "moderate" : "basic"} foundational readiness.
 `;
     }
 
@@ -395,98 +304,89 @@ Respond ONLY with valid JSON (no markdown, no explanation):
 }`;
 
     console.log("🤖 Calling Gemini API...");
-
     const model = genAI.getGenerativeModel({
       model: "gemini-3-flash-preview",
-      generationConfig: {
-        responseMimeType: "application/json",
-      },
+      generationConfig: { responseMimeType: "application/json" },
     });
 
     const aiResponse = await model.generateContent(prompt);
-    const raw = aiResponse.response.text();
-    console.log("📥 Raw AI response:", raw.substring(0, 200) + "...");
+    const parsed = JSON.parse(aiResponse.response.text());
 
-    const parsed = JSON.parse(raw);
-
-    if (!parsed.recommendedCourse || !parsed.percent) {
-      throw new Error(
-        "Invalid AI response: missing recommendedCourse or percent",
-      );
-    }
-
-    console.log("✅ AI response parsed successfully");
-    console.log("📊 Recommended course:", parsed.recommendedCourse);
-
+    // ✅ SAVE METADATA TO DATABASE (Answers NOT saved to keep DB small)
     const evaluationDoc = new Evaluation({
       userId,
-      userName: fullName || "Anonymous User",
-      userEmail: email || "",
-      evaluation: parsed.result || "No evaluation details provided",
-      detailedEvaluation:
-        parsed.detailedEvaluation || "No evaluation details provided",
-      recommendations: parsed.recommendations || "No specific recommendations",
+      userName: fullName,
+      userEmail: email,
+      evaluation: parsed.result,
+      detailedEvaluation: parsed.detailedEvaluation,
+      recommendations: parsed.recommendations,
       percent: parsed.percent,
       recommendedCourse: parsed.recommendedCourse,
-      categoryScores: parsed.categoryScores || {
-        academic: 0,
-        technical: 0,
-        career: 0,
-        logistics: 0,
-      },
-      categoryExplanations: parsed.categoryExplanations || {
-        academicReason: "No explanation provided",
-        technicalReason: "No explanation provided",
-        careerReason: "No explanation provided",
-        logisticsReason: "No explanation provided",
-      },
+      categoryScores: parsed.categoryScores,
+      categoryExplanations: parsed.categoryExplanations,
       submissionDate: new Date(),
-      examAnalysis: parsed.examAnalysis || "",
-      successRoadmap: parsed.successRoadmap || "",
-      preparationNeeded: parsed.preparationNeeded || [],
+      examAnalysis: parsed.examAnalysis,
+      successRoadmap: parsed.successRoadmap,
+      preparationNeeded: parsed.preparationNeeded,
       foundationalScore: foundationalScore,
-      weaknesses: weaknesses,
-      prereqAnalysis: prereqAnalysis,
     });
 
     await evaluationDoc.save();
 
-    const result = {
+    // ✅ SEND RESPONSE (Include answers back so Frontend can show results in memory)
+    res.json({
       success: true,
       summary: parsed.summary,
       evaluation: parsed.result,
       detailedEvaluation: parsed.detailedEvaluation,
       recommendations: parsed.recommendations,
       recommendedProgram: parsed.recommendedCourse,
-      user: {
-        _id: userId,
-        name: fullName || "Student",
-        email: email || "",
-        preferredCourse: preferredCourse || "Undecided",
-      },
+      user: { _id: userId, name: fullName, email: email },
       percent: parsed.percent,
       programScores: programScores || {},
       submissionDate: new Date().toISOString(),
-      answers,
+      answers, // Return answers to the client
       categoryExplanations: parsed.categoryExplanations,
       categoryScores: parsed.categoryScores,
-      preparationNeeded: parsed.preparationNeeded || null,
+      preparationNeeded: parsed.preparationNeeded,
       evaluationId: evaluationDoc._id,
       successRoadmap: parsed.successRoadmap,
       foundationalScore: foundationalScore,
       weaknesses: weaknesses,
       prereqAnalysis: prereqAnalysis,
       examAnalysis: parsed.examAnalysis,
-    };
-
-    console.log("✅ Sending response to client");
-    res.json(result);
+    });
   } catch (error) {
     console.error("❌ Evaluation error:", error);
-    res.status(500).json({
-      error: "Failed to generate evaluation",
-      message: error.message || "Unknown error",
+    res.status(500).json({ error: "Failed", message: error.message });
+  }
+});
+
+// ✅ UTILITY ROUTES
+router.post("/save-evaluation", async (req, res) => {
+  try {
+    const { userId, recommendedCourse, percent } = req.body;
+    if (!userId || !recommendedCourse)
+      return res.status(400).json({ success: false });
+    const evaluationDoc = new Evaluation(req.body);
+    await evaluationDoc.save();
+    res.status(201).json({ success: true, evaluationId: evaluationDoc._id });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+router.get("/get-evaluations/:userId", async (req, res) => {
+  try {
+    const { userId } = req.params;
+    const evaluations = await Evaluation.find({ userId }).sort({
+      submissionDate: -1,
     });
+    res
+      .status(200)
+      .json({ success: true, count: evaluations.length, data: evaluations });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
   }
 });
 
