@@ -2,7 +2,6 @@ const express = require("express");
 const cors = require("cors");
 const mongoose = require("mongoose");
 require("dotenv").config();
-
 const evalRoutes = require("./routes/evaluationRoutes");
 const questionRoutes = require("./routes/questionRoutes");
 const authRoutes = require("./routes/authRoutes");
@@ -29,8 +28,11 @@ const corsOptions = {
   optionsSuccessStatus: 200,
 };
 
-// Apply CORS middleware ONCE
+// Apply CORS middleware FIRST
 app.use(cors(corsOptions));
+
+// Handle preflight requests explicitly
+app.options("*", cors(corsOptions));
 
 // Body parser middleware
 app.use(express.json());
@@ -44,13 +46,13 @@ app.get("/", (req, res) => {
   });
 });
 
-// ✅ API Routes - MUST COME BEFORE 404 HANDLER yess poo
+// API Routes - MUST COME BEFORE 404 HANDLER
 app.use("/api", evalRoutes);
 app.use("/api", questionRoutes);
 app.use("/api/auth", authRoutes);
 app.use("/api/evaluations", assessmentRoutes);
 
-// ✅ 404 Handler - MUST BE LAST (after all other routes)
+// 404 Handler - MUST BE LAST (after all other routes)
 app.use((req, res) => {
   res.status(404).json({
     success: false,
@@ -69,7 +71,10 @@ mongoose
   .connect(process.env.MONGO_DB_URI)
   .then(() => {
     app.listen(PORT, HOST, () =>
-      console.log(`✅ Server running on http://${HOST}:${PORT}`),
+      console.log(`✅ Server running on http://${HOST}:${PORT}`)
     );
   })
   .catch((err) => console.error("MongoDB connection error:", err));
+
+// Export for Vercel serverless
+module.exports = app;
