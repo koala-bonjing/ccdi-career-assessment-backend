@@ -4,56 +4,33 @@ const mongoose = require("mongoose");
 require("dotenv").config();
 const { GoogleGenerativeAI } = require("@google/generative-ai");
 const Evaluation = require("../models/Evaluation");
+const Question = require("../models/Question");
 
 const genAI = new GoogleGenerativeAI(process.env.VITE_GEMINI_API_KEY);
 
-// COMPLETE 37-QUESTION ANSWER KEY
-const FOUNDATIONAL_ANSWER_KEY = {
-  // Prerequisite Questions
-  found_prereq_001: "Grade 12 Math or higher",
-  found_prereq_002: "x = 5",
-  found_prereq_003: "20",
-  found_prereq_004: "I'm very comfortable reading in English",
-  found_prereq_005: "Click on Forgot Password",
-  found_prereq_006:
-    "I'm very comfortable - I can fix problems and install programs",
-  found_prereq_007: "Yes, and I can organize files into multiple folders",
-  found_prereq_008: "Yes, regularly",
-  found_prereq_009: "Adult",
-  found_prereq_010: "Took advanced science courses",
-  found_prereq_011: "Yes, I understand these concepts well",
-  found_prereq_012:
-    "Multiple tools including soldering iron or circuit testing equipment",
-  found_prereq_013: "Storage",
-  found_prereq_014: "Getting a file from the internet to your computer",
-  found_prereq_015: "The amount of electricity flowing",
+// ✅ FETCH ANSWER KEY FROM DATABASE
+async function getFoundationalAnswerKey() {
+  try {
+    const questions = await Question.find({
+      category: "foundationalAssessment",
+      isActive: true,
+    });
 
-  // Study Habit Questions
-  found_study_001: "More than 15 hours",
-  found_study_002: "No, I can focus mostly on studies",
-  found_study_003: "As soon as I get the assignment",
-  found_study_004: "I create study schedules and use multiple study techniques",
-  found_study_005: "I ask the teacher and keep trying until I understand",
-  found_study_006: "I try for an hour or more before asking",
-  found_study_007: "Yes, and I have a good computer/internet too",
-  found_study_008: "Excellent internet access always available",
-  found_study_009: "I have an organized system (planner, app, etc.)",
-  found_study_010: "90 and above (excellent)",
-  found_study_011: "I handle pressure well and stay focused",
-  found_study_012: "I learn best in study groups",
+    const answerKey = {};
+    questions.forEach((question) => {
+      // Assuming the LAST option in the array is the correct answer
+      // OR add a "correctAnswer" field to your Question schema
+      if (question.options && question.options.length > 0) {
+        answerKey[question._id] = question.options[question.options.length - 1];
+      }
+    });
 
-  // Problem Solving Questions
-  found_problem_001: "13 pesos",
-  found_problem_002: "10",
-  found_problem_003: "Check if the battery is charged",
-  found_problem_004: "6",
-  found_problem_005: "100 items",
-  found_problem_006: "John might be a programmer",
-  found_problem_007: "Set up a network (WiFi or cables with a router)",
-  found_problem_008: "Sales are increasing by 50 each week",
-  found_problem_009: "Electricity flows through your body",
-  found_problem_010: "Voltage doubles (adds together)",
-};
+    return answerKey;
+  } catch (error) {
+    console.error("Error fetching answer key:", error);
+    return {};
+  }
+}
 
 // Helper function to normalize answers
 function normalizeAnswer(answer) {
@@ -61,16 +38,18 @@ function normalizeAnswer(answer) {
   return String(answer).trim();
 }
 
-// Helper function to calculate foundational score with detailed logging
-function calculateFoundationalScore(studentAnswers) {
+// ✅ CALCULATE FOUNDATIONAL SCORE FROM DATABASE
+async function calculateFoundationalScore(studentAnswers) {
+  const FOUNDATIONAL_ANSWER_KEY = await getFoundationalAnswerKey(); // ← FROM DATABASE
+
   let correctCount = 0;
   const results = [];
   const totalQuestions = Object.keys(FOUNDATIONAL_ANSWER_KEY).length;
 
   Object.entries(FOUNDATIONAL_ANSWER_KEY).forEach(([id, correctAnswer]) => {
     const studentAnswer = studentAnswers[id];
-    const normalizedStudent = normalizeAnswer(studentAnswer);
-    const normalizedCorrect = normalizeAnswer(correctAnswer);
+    const normalizedStudent = String(studentAnswer || "").trim();
+    const normalizedCorrect = String(correctAnswer || "").trim();
     const isCorrect = normalizedStudent === normalizedCorrect;
 
     results.push({
@@ -90,17 +69,7 @@ function calculateFoundationalScore(studentAnswers) {
   console.log("\n📊 FOUNDATIONAL EXAM BREAKDOWN:");
   console.log(`Total Questions: ${totalQuestions}`);
   console.log(`Correct: ${correctCount}`);
-  console.log(`Wrong: ${totalQuestions - correctCount}`);
   console.log(`Score: ${scorePercent}%\n`);
-
-  // Log first 10 questions as sample
-  console.log("📝 Sample Questions (first 10):");
-  results.slice(0, 10).forEach((r, i) => {
-    console.log(`${i + 1}. ${r.questionId}`);
-    console.log(`   Student: "${r.studentAnswer}"`);
-    console.log(`   Correct: "${r.correctAnswer}"`);
-    console.log(`   ${r.isCorrect ? "✅ CORRECT" : "❌ WRONG"}\n`);
-  });
 
   return {
     score: scorePercent,
@@ -111,8 +80,8 @@ function calculateFoundationalScore(studentAnswers) {
   };
 }
 
-// Helper to analyze readiness
-function analyzePrerequisites(foundational) {
+// ✅ ANALYZE PREREQUISITES FROM DATABASE
+async function analyzePrerequisites(foundational) {
   if (!foundational)
     return {
       summary: "No foundational data provided",
@@ -125,13 +94,15 @@ function analyzePrerequisites(foundational) {
       recommendations: [],
     };
 
+  const FOUNDATIONAL_ANSWER_KEY = await getFoundationalAnswerKey();
+
   // Calculate scores based on actual answers
   let mathScore = 0;
   let techScore = 0;
   let communicationScore = 0;
   let timeScore = 0;
 
-  // Math questions (1-3)
+  // Math questions (prereq_001-003)
   if (
     foundational["found_prereq_001"] ===
     FOUNDATIONAL_ANSWER_KEY["found_prereq_001"]
@@ -148,7 +119,7 @@ function analyzePrerequisites(foundational) {
   )
     mathScore += 1;
 
-  // Technical questions (6-12)
+  // Technical questions (prereq_006-012)
   if (
     foundational["found_prereq_006"] ===
     FOUNDATIONAL_ANSWER_KEY["found_prereq_006"]
@@ -170,7 +141,7 @@ function analyzePrerequisites(foundational) {
   )
     techScore += 1;
 
-  // Communication (4-5, 13-15)
+  // Communication (prereq_004-005, 013-015)
   if (
     foundational["found_prereq_004"] ===
     FOUNDATIONAL_ANSWER_KEY["found_prereq_004"]
@@ -197,7 +168,7 @@ function analyzePrerequisites(foundational) {
   )
     communicationScore += 1;
 
-  // Time/Study habits (16-27)
+  // Time/Study habits (study_001-005)
   if (
     foundational["found_study_001"] ===
     FOUNDATIONAL_ANSWER_KEY["found_study_001"]
@@ -326,21 +297,16 @@ router.get("/get-evaluations/:userId", async (req, res) => {
   try {
     const { userId } = req.params;
 
-    // 1. Check if the ID is valid hex string
     if (!mongoose.Types.ObjectId.isValid(userId)) {
       return res
         .status(400)
         .json({ success: false, message: "Invalid ID format" });
     }
 
-    // 2. Query the EVALUATIONS collection, not the user collection
-    // We look for any evaluation where the userId field matches the ID in the URL
     const evaluations = await Evaluation.find({ userId: userId }).sort({
       submissionDate: -1,
     });
 
-    // 3. Return the data. If it's empty, data will just be [] (empty array)
-    // This PREVENTS the 500 error because [] is a valid response.
     return res.status(200).json({
       success: true,
       count: evaluations.length,
@@ -389,7 +355,7 @@ function formatAnswers(flat) {
     .join("\n");
 }
 
-// ✅ MAIN EVALUATION ROUTE - FIXED
+// ✅ MAIN EVALUATION ROUTE - WITH DATABASE INTEGRATION
 router.post("/evaluate-assessment", async (req, res) => {
   console.log("🎯 /api/evaluate-assessment endpoint hit!");
   console.log("📦 Request body:", JSON.stringify(req.body, null, 2));
@@ -398,7 +364,6 @@ router.post("/evaluate-assessment", async (req, res) => {
     const { userId, fullName, email, preferredCourse, answers, programScores } =
       req.body;
 
-    // Validation
     if (!userId || !answers) {
       console.error("❌ Validation failed: Missing userId or answers");
       return res.status(400).json({ error: "Missing required fields" });
@@ -427,13 +392,14 @@ router.post("/evaluate-assessment", async (req, res) => {
     ) {
       console.log("🔍 Analyzing Foundational Assessment...");
 
-      // Calculate prerequisite analysis
-      prereqAnalysis = analyzePrerequisites(answers.foundationalAssessment);
-
-      // Calculate detailed foundational score
-      foundationalDetails = calculateFoundationalScore(
+      // ✅ AWAIT async functions
+      prereqAnalysis = await analyzePrerequisites(
         answers.foundationalAssessment,
       );
+      foundationalDetails = await calculateFoundationalScore(
+        answers.foundationalAssessment,
+      );
+
       foundationalScore = foundationalDetails.score;
       weaknesses = foundationalDetails.wrongAnswers;
 
@@ -443,7 +409,6 @@ router.post("/evaluate-assessment", async (req, res) => {
         `📈 Strengths: ${foundationalDetails.correctCount} questions correct`,
       );
 
-      // Build foundational section for the prompt
       foundationalSection = `
 FOUNDATIONAL ASSESSMENT:
 - Score: ${foundationalScore}% (${foundationalDetails.correctCount}/${foundationalDetails.totalQuestions} correct)
@@ -563,7 +528,6 @@ Respond ONLY with valid JSON (no markdown, no explanation):
 
     console.log("🤖 Calling Gemini API...");
 
-    // AI Evaluation
     const model = genAI.getGenerativeModel({
       model: "gemini-3-flash-preview",
       generationConfig: {
@@ -586,7 +550,6 @@ Respond ONLY with valid JSON (no markdown, no explanation):
     console.log("✅ AI response parsed successfully");
     console.log("📊 Recommended course:", parsed.recommendedCourse);
 
-    // ✅ Build evaluation document
     const evaluationDoc = new Evaluation({
       userId,
       userName: fullName || "Anonymous User",
