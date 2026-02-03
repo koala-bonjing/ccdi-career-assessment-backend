@@ -256,6 +256,10 @@ async function calculateFoundationalScore(studentAnswers) {
     (totalEarnedPoints / totalPossiblePoints) * 100,
   );
 
+  console.log(
+    `Comparing ID: ${q.id} | User: ${normalizedStudent} | Correct: ${normalizedCorrect}`,
+  );
+
   return {
     score: scorePercent,
     earnedPoints: totalEarnedPoints,
