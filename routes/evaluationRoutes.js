@@ -161,7 +161,7 @@ router.post("/evaluate-assessment", async (req, res) => {
   console.log("🎯 /api/evaluate-assessment endpoint hit!");
 
   try {
-    const { userId, fullName, email, preferredCourse, answers, programScores } =
+    const { userId, fullName, email, preferredCourse, answers, programScores, frontendCalculatedScore } =
       req.body;
 
     if (!userId || !answers) {
@@ -173,7 +173,7 @@ router.post("/evaluate-assessment", async (req, res) => {
 
     let foundationalSection = "";
     let prereqAnalysis = null;
-    let foundationalScore = 0;
+    let foundationalScore = frontendCalculatedScore || 0;
     let weaknesses = [];
     let foundationalDetails = null;
 
@@ -247,7 +247,7 @@ RESPONSE REQUIREMENTS:
    - technicalReason: Why their technical skills match this program
    - careerReason: Why their career goals align with this program
    - logisticsReason: Why this program is logistically feasible for them
-8. **successRoadmap**: A list of 3-5 specific topics or skills the student should study BEFORE starting the recommended program to ensure success.
+8. **successRoadmap**: A list of 3-5 specific topics or skills the student should study BEFORE starting the recommended program to ensure success make it beginner friendly topic.
 9. **examAnalysis**: ${
       foundationalScore > 0
         ? `The student scored ${foundationalScore}% on the foundational exam. Provide a balanced, encouraging analysis that:
