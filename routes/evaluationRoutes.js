@@ -37,36 +37,38 @@ async function gradeAllSubjectiveAnswers(subjectiveQuestions) {
   }
 
   const questionsFormatted = subjectiveQuestions
-    .map((q, idx) => `
-QUESTION ${idx + 1}:
-Question Text: ${q.questionText}
-Expected Answer: ${q.correctAnswer}
-Student's Answer: ${q.studentAnswer}
-Max Points: ${q.weight}
-`)
+    .map(
+      (q, idx) => `
+  QUESTION ${idx + 1}:
+  Question Text: ${q.questionText}
+  Expected Answer: ${q.correctAnswer}
+  Student's Answer: ${q.studentAnswer}
+  Max Points: ${q.weight}
+  `,
+    )
     .join("\n---\n");
 
   const prompt = `You are grading ${subjectiveQuestions.length} open-ended assessment questions. 
 
-For each question, evaluate the student's answer and award points based on understanding:
-- Full points if answer demonstrates clear understanding of the concept
-- 75% if answer is mostly correct with minor gaps
-- 50% if answer shows partial understanding
-- 25% if answer shows minimal understanding or effort
-- 0% if answer is wrong, nonsensical, or shows no understanding
+  For each question, evaluate the student's answer and award points based on understanding:
+  - Full points if answer demonstrates clear understanding of the concept
+  - 75% if answer is mostly correct with minor gaps
+  - 50% if answer shows partial understanding
+  - 25% if answer shows minimal understanding or effort
+  - 0% if answer is wrong, nonsensical, or shows no understanding
 
-${questionsFormatted}
+  ${questionsFormatted}
 
-Respond ONLY with valid JSON array (one object per question, in order):
-[
-  {
-    "questionIndex": 0,
-    "pointsAwarded": number (0 to max points),
-    "percentageAwarded": number (0 to 100),
-    "reasoning": "Brief explanation (1-2 sentences)"
-  },
-  ...
-]`;
+  Respond ONLY with valid JSON array (one object per question, in order):
+  [
+    {
+      "questionIndex": 0,
+      "pointsAwarded": number (0 to max points),
+      "percentageAwarded": number (0 to 100),
+      "reasoning": "Brief explanation (1-2 sentences)"
+    },
+    ...
+  ]`;
 
   try {
     const model = genAI.getGenerativeModel({
@@ -76,7 +78,7 @@ Respond ONLY with valid JSON array (one object per question, in order):
 
     const aiResponse = await model.generateContent(prompt);
     const parsed = JSON.parse(aiResponse.response.text());
-    
+
     return parsed;
   } catch (error) {
     console.error("❌ Batched AI grading error:", error);
@@ -150,7 +152,9 @@ async function calculateFoundationalScore(studentAnswers) {
       }
     } else {
       // ✅ OBJECTIVE GRADING (Multiple Choice)
-      const normalizedStudent = String(studentAnswer || "").trim().toLowerCase();
+      const normalizedStudent = String(studentAnswer || "")
+        .trim()
+        .toLowerCase();
       const normalizedCorrect = String(q.correct).trim().toLowerCase();
 
       let isCorrect = false;
@@ -181,7 +185,9 @@ async function calculateFoundationalScore(studentAnswers) {
         weight: q.weight,
         earnedPoints: earnedPoints,
         maxPoints: q.weight,
-        gradingReasoning: isCorrect ? "Correct" : `Incorrect. Expected: "${q.correct}"`,
+        gradingReasoning: isCorrect
+          ? "Correct"
+          : `Incorrect. Expected: "${q.correct}"`,
         isSubjective: false,
         subCategory: q.subCategory,
       });
@@ -190,11 +196,15 @@ async function calculateFoundationalScore(studentAnswers) {
 
   // ✅ STEP 2: Batch grade all subjective questions at once
   let subjectiveGradingDetails = [];
-  
+
   if (subjectiveQuestionsToGrade.length > 0) {
-    console.log(`🤖 Batch grading ${subjectiveQuestionsToGrade.length} subjective questions...`);
-    
-    const gradingResults = await gradeAllSubjectiveAnswers(subjectiveQuestionsToGrade);
+    console.log(
+      `🤖 Batch grading ${subjectiveQuestionsToGrade.length} subjective questions...`,
+    );
+
+    const gradingResults = await gradeAllSubjectiveAnswers(
+      subjectiveQuestionsToGrade,
+    );
 
     gradingResults.forEach((grading) => {
       const q = subjectiveQuestionsToGrade[grading.questionIndex];
@@ -242,7 +252,9 @@ async function calculateFoundationalScore(studentAnswers) {
   }
 
   // ✅ STEP 3: Calculate final score
-  const scorePercent = Math.round((totalEarnedPoints / totalPossiblePoints) * 100);
+  const scorePercent = Math.round(
+    (totalEarnedPoints / totalPossiblePoints) * 100,
+  );
 
   return {
     score: scorePercent,
@@ -275,11 +287,11 @@ async function analyzePrerequisites(foundationalDetails) {
 
     const totalPossibleWeight = catQuestions.reduce(
       (sum, q) => sum + (q.weight || 1),
-      0
+      0,
     );
     const totalEarnedWeight = catQuestions.reduce(
       (sum, q) => sum + (q.earnedPoints || 0),
-      0
+      0,
     );
 
     return Math.round((totalEarnedWeight / totalPossibleWeight) * 5);
@@ -291,7 +303,7 @@ async function analyzePrerequisites(foundationalDetails) {
   const timeScore = getCatScore(["studyHabits", "logistics"]) || 3;
 
   const overallScore = Math.round(
-    (mathScore + techScore + commsScore + timeScore) / 4
+    (mathScore + techScore + commsScore + timeScore) / 4,
   );
 
   const warnings = [];
@@ -304,9 +316,13 @@ async function analyzePrerequisites(foundationalDetails) {
   if (mathScore < 3)
     recommendations.push("Practice basic algebra and logic puzzles");
   if (techScore < 3)
-    recommendations.push("Explore introductory coding or electronics tutorials");
+    recommendations.push(
+      "Explore introductory coding or electronics tutorials",
+    );
   if (commsScore < 3)
-    recommendations.push("Focus on technical documentation and reading comprehension");
+    recommendations.push(
+      "Focus on technical documentation and reading comprehension",
+    );
 
   return {
     summary:
@@ -365,14 +381,8 @@ router.post("/evaluate-assessment", async (req, res) => {
   console.log("🎯 /api/evaluate-assessment endpoint hit!");
 
   try {
-    const {
-      userId,
-      fullName,
-      email,
-      preferredCourse,
-      answers,
-      programScores,
-    } = req.body;
+    const { userId, fullName, email, preferredCourse, answers, programScores } =
+      req.body;
 
     if (!userId || !answers) {
       return res.status(400).json({ error: "Missing required fields" });
@@ -394,9 +404,9 @@ router.post("/evaluate-assessment", async (req, res) => {
       console.log("🔍 Analyzing Foundational Assessment with AI grading...");
 
       foundationalDetails = await calculateFoundationalScore(
-        answers.foundationalAssessment
+        answers.foundationalAssessment,
       );
-      
+
       prereqAnalysis = await analyzePrerequisites(foundationalDetails);
 
       foundationalScore = foundationalDetails.score;
@@ -404,15 +414,15 @@ router.post("/evaluate-assessment", async (req, res) => {
 
       // ✅ Now the text is accurate
       foundationalSection = `
-FOUNDATIONAL ASSESSMENT:
-- Score: ${foundationalScore}% (${foundationalDetails.correctCount}/${foundationalDetails.totalQuestions} correct)
-- Points Earned: ${foundationalDetails.earnedPoints}/${foundationalDetails.totalPossible}
-- Math Foundation: ${prereqAnalysis.mathScore}/5
-- Technical Aptitude: ${prereqAnalysis.technicalScore}/5  
-- Communication Skills: ${prereqAnalysis.communicationScore}/5
-- Time Commitment: ${prereqAnalysis.timeScore}/5
-- Overall Readiness: ${prereqAnalysis.overallScore}/5
-`;
+  FOUNDATIONAL ASSESSMENT:
+  - Score: ${foundationalScore}% (${foundationalDetails.correctCount}/${foundationalDetails.totalQuestions} correct)
+  - Points Earned: ${foundationalDetails.earnedPoints}/${foundationalDetails.totalPossible}
+  - Math Foundation: ${prereqAnalysis.mathScore}/5
+  - Technical Aptitude: ${prereqAnalysis.technicalScore}/5  
+  - Communication Skills: ${prereqAnalysis.communicationScore}/5
+  - Time Commitment: ${prereqAnalysis.timeScore}/5
+  - Overall Readiness: ${prereqAnalysis.overallScore}/5
+  `;
 
       // ✅ Optional: Include subjective grading summary
       if (foundationalDetails.subjectiveGradingDetails.length > 0) {
@@ -424,105 +434,105 @@ FOUNDATIONAL ASSESSMENT:
     }
 
     const prompt = `
-You are a career guidance assistant for CCDI Sorsogon, helping students identify the most suitable technology program based on their aptitudes, interests, and circumstances.
+  You are a career guidance assistant for CCDI Sorsogon, helping students identify the most suitable technology program based on their aptitudes, interests, and circumstances.
 
-AVAILABLE PROGRAMS:
-1. BSCS (Computer Science) — Focuses on software development, algorithms, theoretical computing, and mathematics. Prepares students for software engineering, AI/ML, and research roles.
-2. BSIT (Information Technology) — Focuses on IT infrastructure, networking, system administration, and cybersecurity. Prepares students for network admin, IT support, and security roles.
-3. BSIS (Information Systems) — Bridges business and technology through data analysis, systems analysis, and IT project management. Prepares students for business analyst and IT consulting roles.
-4. BSET Electronics Technology — Focuses on electronic systems, circuits, microcontrollers, robotics, automation, and embedded systems. Prepares students for electronics technician and design roles.
-5. BSET Electrical Technology — Focuses on electrical power systems, motors, transformers, industrial control, PLC programming, and electrical installation. Prepares students for electrical technician and industrial roles.
+  AVAILABLE PROGRAMS:
+  1. BSCS (Computer Science) — Focuses on software development, algorithms, theoretical computing, and mathematics. Prepares students for software engineering, AI/ML, and research roles.
+  2. BSIT (Information Technology) — Focuses on IT infrastructure, networking, system administration, and cybersecurity. Prepares students for network admin, IT support, and security roles.
+  3. BSIS (Information Systems) — Bridges business and technology through data analysis, systems analysis, and IT project management. Prepares students for business analyst and IT consulting roles.
+  4. BSET Electronics Technology — Focuses on electronic systems, circuits, microcontrollers, robotics, automation, and embedded systems. Prepares students for electronics technician and design roles.
+  5. BSET Electrical Technology — Focuses on electrical power systems, motors, transformers, industrial control, PLC programming, and electrical installation. Prepares students for electrical technician and industrial roles.
 
-STUDENT PROFILE:
-- Name: ${fullName || "Student"}
-- Initially Interested In: ${preferredCourse || "Not specified"}
-${foundationalSection}
+  STUDENT PROFILE:
+  - Name: ${fullName || "Student"}
+  - Initially Interested In: ${preferredCourse || "Not specified"}
+  ${foundationalSection}
 
-STUDENT ASSESSMENT RESPONSES:
-${formatted}
+  STUDENT ASSESSMENT RESPONSES:
+  ${formatted}
 
-EVALUATION CRITERIA:
-Analyze the student's responses across these dimensions:
-- Academic Aptitude: Math skills, theoretical vs. practical preference, learning style
-- Technical Interests: Software vs. hardware, systems vs. applications, business vs. pure tech
-- Career Goals: Desired work environment, job type, industry preferences
-- Logistics & Resources: Financial capacity, time availability, equipment access, physical requirements
+  EVALUATION CRITERIA:
+  Analyze the student's responses across these dimensions:
+  - Academic Aptitude: Math skills, theoretical vs. practical preference, learning style
+  - Technical Interests: Software vs. hardware, systems vs. applications, business vs. pure tech
+  - Career Goals: Desired work environment, job type, industry preferences
+  - Logistics & Resources: Financial capacity, time availability, equipment access, physical requirements
 
-RESPONSE REQUIREMENTS:
-1. **recommendedCourse**: Must be EXACTLY one of: "BSCS", "BSIT", "BSIS", "BSET Electronics Technology", "BSET Electrical Technology"
-2. **summary**: 2-3 sentences highlighting the student's strongest aptitudes and interests
-3. **result**: A clear statement of your primary recommendation and why it's the best fit (3-4 sentences)
-4. **detailedEvaluation**: A comprehensive analysis (4-6 sentences) covering all aspects
-5. **percent**: Assign an ABSOLUTE confidence score (0-100) for EACH program independently based on assessment fit:
-   - Top program: 70-95 for strong matches
-   - Secondary programs: 30-60 for moderate fits
-   - Weak matches: 0-25
-   - Scores DO NOT need to sum to 100
-6. **categoryScores**: Assign a score from 0 to 100 for EACH of the following categories, based on how well the student aligns with the **recommended program**:
-   - academic: How well their academic aptitude (math, logic, learning style) matches the program's demands
-   - technical: How well their technical interests and hands-on skills fit the program's focus
-   - career: How aligned their career goals and job preferences are with typical outcomes of this program
-   - logistics: How feasible the program is given their resources, time, equipment, and personal situation
-7. **categoryExplanations**: Specific reasons for each category score (1-2 sentences each):
-   - academicReason: Why their academic aptitude fits this program
-   - technicalReason: Why their technical skills match this program
-   - careerReason: Why their career goals align with this program
-   - logisticsReason: Why this program is logistically feasible for them
-8. **successRoadmap**: A list of 3-5 specific topics or skills the student should study BEFORE starting the recommended program to ensure success make it beginner friendly topic.
-9. **examAnalysis**: ${
-      foundationalScore > 0
-        ? `The student scored ${foundationalScore}% on the foundational exam (${foundationalDetails?.correctCount}/${foundationalDetails?.totalQuestions} questions correct). Provide a balanced, encouraging analysis that:
-   - If score is 70%+: Acknowledge strong performance and mention 1-2 areas for minor improvement
-   - If score is 50-69%: Note moderate performance, highlight strengths, and suggest 2-3 specific areas to review
-   - If score is 30-49%: Recognize effort, identify 3-4 key areas needing focused study, provide encouragement
-   - If score is below 30%: Be supportive and constructive, identify foundational gaps, recommend structured review plan
-   Keep the tone positive and actionable in 2-3 sentences.`
-        : "No foundational exam data available."
-    }
-10. **preparationNeeded**: An array of 3 specific study topics based on their assessment responses and exam performance.
+  RESPONSE REQUIREMENTS:
+  1. **recommendedCourse**: Must be EXACTLY one of: "BSCS", "BSIT", "BSIS", "BSET Electronics Technology", "BSET Electrical Technology"
+  2. **summary**: 2-3 sentences highlighting the student's strongest aptitudes and interests
+  3. **result**: A clear statement of your primary recommendation and why it's the best fit (3-4 sentences)
+  4. **detailedEvaluation**: A comprehensive analysis (4-6 sentences) covering all aspects
+  5. **percent**: Assign an ABSOLUTE confidence score (0-100) for EACH program independently based on assessment fit:
+    - Top program: 70-95 for strong matches
+    - Secondary programs: 30-60 for moderate fits
+    - Weak matches: 0-25
+    - Scores DO NOT need to sum to 100
+  6. **categoryScores**: Assign a score from 0 to 100 for EACH of the following categories, based on how well the student aligns with the **recommended program**:
+    - academic: How well their academic aptitude (math, logic, learning style) matches the program's demands
+    - technical: How well their technical interests and hands-on skills fit the program's focus
+    - career: How aligned their career goals and job preferences are with typical outcomes of this program
+    - logistics: How feasible the program is given their resources, time, equipment, and personal situation
+  7. **categoryExplanations**: Specific reasons for each category score (1-2 sentences each):
+    - academicReason: Why their academic aptitude fits this program
+    - technicalReason: Why their technical skills match this program
+    - careerReason: Why their career goals align with this program
+    - logisticsReason: Why this program is logistically feasible for them
+  8. **successRoadmap**: A list of 3-5 specific topics or skills the student should study BEFORE starting the recommended program to ensure success make it beginner friendly topic.
+  9. **examAnalysis**: ${
+    foundationalScore > 0
+      ? `The student scored ${foundationalScore}% on the foundational exam (${foundationalDetails?.correctCount}/${foundationalDetails?.totalQuestions} questions correct). Provide a balanced, encouraging analysis that:
+    - If score is 70%+: Acknowledge strong performance and mention 1-2 areas for minor improvement
+    - If score is 50-69%: Note moderate performance, highlight strengths, and suggest 2-3 specific areas to review
+    - If score is 30-49%: Recognize effort, identify 3-4 key areas needing focused study, provide encouragement
+    - If score is below 30%: Be supportive and constructive, identify foundational gaps, recommend structured review plan
+    Keep the tone positive and actionable in 2-3 sentences.`
+      : "No foundational exam data available."
+  }
+  10. **preparationNeeded**: An array of 3 specific study topics based on their assessment responses and exam performance.
 
-IMPORTANT GUIDELINES:
-- Base your recommendation on the ASSESSMENT DATA, not just their initial preference
-- Be specific and personalized in category explanations
-- Use the student's actual answers to justify each category
-- Make explanations actionable and encouraging
-- For examAnalysis, be honest but constructive - low scores should prompt supportive guidance, not harsh criticism
+  IMPORTANT GUIDELINES:
+  - Base your recommendation on the ASSESSMENT DATA, not just their initial preference
+  - Be specific and personalized in category explanations
+  - Use the student's actual answers to justify each category
+  - Make explanations actionable and encouraging
+  - For examAnalysis, be honest but constructive - low scores should prompt supportive guidance, not harsh criticism
 
-CRITICAL RULES FOR PERCENTAGES:
-- If student shows EXTREME alignment with one program, top score MUST be 85-95
-- Never give >60% to more than two programs
-- Programs with no relevant skills/interests should score ≤15
+  CRITICAL RULES FOR PERCENTAGES:
+  - If student shows EXTREME alignment with one program, top score MUST be 85-95
+  - Never give >60% to more than two programs
+  - Programs with no relevant skills/interests should score ≤15
 
-Respond ONLY with valid JSON (no markdown, no explanation):
-{
-  "summary": "string",
-  "result": "string",
-  "detailedEvaluation": "string",
-  "recommendations": "A personalized advice based on the answers of the student. Make it simple and beginner friendly.",
-  "recommendedCourse": "BSCS|BSIT|BSIS|BSET Electronics Technology|BSET Electrical Technology",
-  "percent": {
-    "BSCS": number,
-    "BSIT": number,
-    "BSIS": number,
-    "BSET Electronics Technology": number,
-    "BSET Electrical Technology": number
-  },
-  "categoryScores": {
-    "academic": number,
-    "technical": number,
-    "career": number,
-    "logistics": number
-  },
-  "categoryExplanations": {
-    "academicReason": "string",
-    "technicalReason": "string",
-    "careerReason": "string",
-    "logisticsReason": "string"
-  },
-  "successRoadmap": "string",
-  "examAnalysis": "string",
-  "preparationNeeded": ["topic 1", "topic 2", "topic 3"]
-}`;
+  Respond ONLY with valid JSON (no markdown, no explanation):
+  {
+    "summary": "string",
+    "result": "string",
+    "detailedEvaluation": "string",
+    "recommendations": "A personalized advice based on the answers of the student. Make it simple and beginner friendly.",
+    "recommendedCourse": "BSCS|BSIT|BSIS|BSET Electronics Technology|BSET Electrical Technology",
+    "percent": {
+      "BSCS": number,
+      "BSIT": number,
+      "BSIS": number,
+      "BSET Electronics Technology": number,
+      "BSET Electrical Technology": number
+    },
+    "categoryScores": {
+      "academic": number,
+      "technical": number,
+      "career": number,
+      "logistics": number
+    },
+    "categoryExplanations": {
+      "academicReason": "string",
+      "technicalReason": "string",
+      "careerReason": "string",
+      "logisticsReason": "string"
+    },
+    "successRoadmap": "string",
+    "examAnalysis": "string",
+    "preparationNeeded": ["topic 1", "topic 2", "topic 3"]
+  }`;
 
     console.log("🤖 Calling Gemini API for final evaluation...");
     const model = genAI.getGenerativeModel({
