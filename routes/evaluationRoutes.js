@@ -526,7 +526,7 @@ Respond ONLY with valid JSON (no markdown, no explanation):
 
     console.log("🤖 Calling Gemini API for final evaluation...");
     const model = genAI.getGenerativeModel({
-      model: "gemini-1.5-flash",
+      model: "gemini-3-flash-preview",
       generationConfig: { responseMimeType: "application/json" },
     });
 
