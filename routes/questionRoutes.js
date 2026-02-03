@@ -13,7 +13,7 @@ router.get("/", async (req, res) => {
 
     // Group by category for frontend
     const groupedQuestions = {
-      foundationalAssessment: [],  // ✅ ADD THIS
+      foundationalAssessment: [], // ✅ ADD THIS
       academicAptitude: [],
       technicalSkills: [],
       careerInterest: [],
@@ -24,21 +24,21 @@ router.get("/", async (req, res) => {
       // Make sure the category exists in groupedQuestions
       if (groupedQuestions[question.category]) {
         groupedQuestions[question.category].push({
-          id: question.id,  // ✅ ADD THIS - Very important!
-          _id: question._id,
+          _id: question._id.toString(),
           questionText: question.questionText,
           category: question.category,
           subCategory: question.subCategory,
           program: question.program,
+          correctAnswer: question.correctAnswer,
           weight: question.weight,
           options: question.options,
-          helperText: question.helperText,  // ✅ ADD THIS
+          helperText: question.helperText, // ✅ ADD THIS
         });
       }
     });
 
     // Debug log to verify
-    console.log('📊 Questions Count:', {
+    console.log("📊 Questions Count:", {
       foundational: groupedQuestions.foundationalAssessment.length,
       academic: groupedQuestions.academicAptitude.length,
       technical: groupedQuestions.technicalSkills.length,
@@ -48,14 +48,15 @@ router.get("/", async (req, res) => {
 
     // Log first foundational question to verify structure
     if (groupedQuestions.foundationalAssessment.length > 0) {
-      console.log('📝 Sample Foundational Question:', 
-        groupedQuestions.foundationalAssessment[0]
+      console.log(
+        "📝 Sample Foundational Question:",
+        groupedQuestions.foundationalAssessment[0],
       );
     }
 
     res.json(groupedQuestions);
   } catch (error) {
-    console.error('❌ Error fetching questions:', error);
+    console.error("❌ Error fetching questions:", error);
     res.status(500).json({ message: error.message });
   }
 });

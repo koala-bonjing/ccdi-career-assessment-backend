@@ -3,7 +3,7 @@ const mongoose = require("mongoose");
 
 const questionSchema = new mongoose.Schema(
   {
-    id: {  // ✅ ADD THIS FIELD
+    _id: {  // ✅ ADD THIS FIELD
       type: String,
       unique: true,
       sparse: true,
