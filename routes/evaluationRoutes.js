@@ -121,6 +121,10 @@ async function calculateFoundationalScore(studentAnswers) {
     const studentAnswer = studentAnswers[q.id] || studentAnswers[q.text];
     totalPossiblePoints += q.weight;
 
+     console.log(
+    `Comparing ID: ${q.id} | User: ${normalizedStudent} | Correct: ${normalizedCorrect}`,
+  );
+
     if (q.isSubjective) {
       // Collect for batch grading
       if (!studentAnswer || String(studentAnswer).trim().length < 5) {
@@ -254,10 +258,6 @@ async function calculateFoundationalScore(studentAnswers) {
   // ✅ STEP 3: Calculate final score
   const scorePercent = Math.round(
     (totalEarnedPoints / totalPossiblePoints) * 100,
-  );
-
-  console.log(
-    `Comparing ID: ${q.id} | User: ${normalizedStudent} | Correct: ${normalizedCorrect}`,
   );
 
   return {
