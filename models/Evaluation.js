@@ -90,11 +90,6 @@ const evaluationSchema = new mongoose.Schema(
       default: 0,
     },
 
-    weaknesses: {
-      type: [String],
-      default: [],
-    },
-
     submissionDate: {
       type: Date,
       default: Date.now,

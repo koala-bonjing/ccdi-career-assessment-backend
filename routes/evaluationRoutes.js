@@ -8,130 +8,37 @@ const Question = require("../models/Question");
 
 const genAI = new GoogleGenerativeAI(process.env.VITE_GEMINI_API_KEY);
 
-// ✅ 1. Update to use the "correctAnswer" field from your DB
 async function getFoundationalAnswerKey() {
-  try {
-    const questions = await Question.find({
-      category: "foundationalAssessment",
-      isActive: true,
-    });
-
-    const answerKey = {};
-    questions.forEach((question) => {
-      // Use the explicit correctAnswer field from your database
-      answerKey[question._id] = question.correctAnswer;
-    });
-
-    return answerKey;
-  } catch (error) {
-    console.error("Error fetching answer key:", error);
-    return {};
-  }
-}
-
-// Helper function to normalize answers
-function normalizeAnswer(answer) {
-  if (answer === null || answer === undefined) return "";
-  return String(answer).trim();
-}
-
-// ✅ CALCULATE FOUNDATIONAL SCORE FROM DATABASE
-async function calculateFoundationalScore(studentAnswers) {
-  const FOUNDATIONAL_ANSWER_KEY = await getFoundationalAnswerKey(); // ← FROM DATABASE
-
-  let correctCount = 0;
-  const results = [];
-  const totalQuestions = Object.keys(FOUNDATIONAL_ANSWER_KEY).length;
-
-  Object.entries(FOUNDATIONAL_ANSWER_KEY).forEach(([id, correctAnswer]) => {
-    const studentAnswer = studentAnswers[id];
-    const normalizedStudent = String(studentAnswer || "").trim();
-    const normalizedCorrect = String(correctAnswer || "").trim();
-    const isCorrect = normalizedStudent === normalizedCorrect;
-
-    results.push({
-      questionId: id,
-      studentAnswer: normalizedStudent,
-      correctAnswer: normalizedCorrect,
-      isCorrect: isCorrect,
-    });
-
-    if (isCorrect) {
-      correctCount++;
-    }
-  });
-
-  const scorePercent = Math.round((correctCount / totalQuestions) * 100);
-
-  console.log("\n📊 FOUNDATIONAL EXAM BREAKDOWN:");
-  console.log(`Total Questions: ${totalQuestions}`);
-  console.log(`Correct: ${correctCount}`);
-  console.log(`Score: ${scorePercent}%\n`);
-
-  return {
-    score: scorePercent,
-    correctCount: correctCount,
-    totalQuestions: totalQuestions,
-    wrongAnswers: results.filter((r) => !r.isCorrect).map((r) => r.questionId),
-    detailedResults: results,
-  };
-}
-
-// ✅ 2. Update to be dynamic (stop hardcoding found_prereq_001)
-async function analyzePrerequisites(foundational) {
-  const FOUNDATIONAL_ANSWER_KEY = await getFoundationalAnswerKey();
-
-  const scores = {
-    math: { correct: 0, total: 0 },
-    technical: { correct: 0, total: 0 },
-    communication: { correct: 0, total: 0 },
-    problemSolving: { correct: 0, total: 0 }, // Added based on your DB snippet
-  };
-
-  // Get all questions to check their subCategories
   const questions = await Question.find({ category: "foundationalAssessment" });
-
+  const answerKey = {};
   questions.forEach((q) => {
-    const studentAns = foundational[q._id];
+    // Use the ID from your DB as the key
+    answerKey[q._id.toString()] = q.correctAnswer;
+  });
+  return answerKey;
+}
+async function calculateFoundationalScore(studentAnswers) {
+  const ANSWER_KEY = await getFoundationalAnswerKey();
+  let correctCount = 0;
+  const totalQuestions = Object.keys(ANSWER_KEY).length;
+
+  if (totalQuestions === 0)
+    return { score: 0, correctCount: 0, totalQuestions: 0 };
+
+  const results = Object.entries(ANSWER_KEY).map(([id, correct]) => {
+    const studentAns = studentAnswers[id]; // Looks up by "found_problem_007" etc.
     const isCorrect =
-      String(studentAns || "").trim() === String(q.correctAnswer || "").trim();
+      String(studentAns || "").trim() === String(correct || "").trim();
 
-    // Map subCategory to our scoring buckets
-    let bucket = "technical"; // default
-    if (q.subCategory?.includes("math")) bucket = "math";
-    if (q.subCategory?.includes("communication")) bucket = "communication";
-    if (q.subCategory?.includes("problem")) bucket = "problemSolving";
-
-    if (scores[bucket]) {
-      scores[bucket].total++;
-      if (isCorrect) scores[bucket].correct++;
-    }
+    if (isCorrect) correctCount++;
+    return { id, isCorrect };
   });
 
-  // Calculate 0-5 scales
-  const getScale = (cat) =>
-    scores[cat].total > 0
-      ? Math.round((scores[cat].correct / scores[cat].total) * 5)
-      : 0;
-
-  const mathScore = getScale("math");
-  const techScore = getScale("technical");
-  const communicationScore = getScale("communication");
-  const problemScore = getScale("problemSolving");
-
-  const overallScore = Math.round(
-    (mathScore + techScore + communicationScore + problemScore) / 4,
-  );
-
   return {
-    summary: `Student shows foundational readiness`,
-    mathScore,
-    technicalScore: techScore,
-    communicationScore,
-    timeScore: problemScore, // Using problem solving as a proxy or add a new field
-    overallScore,
-    warnings: overallScore < 3 ? ["Foundational gaps detected"] : [],
-    recommendations: overallScore < 3 ? ["Review core concepts"] : [],
+    score: Math.round((correctCount / totalQuestions) * 100),
+    correctCount,
+    totalQuestions,
+    wrongAnswers: results.filter((r) => !r.isCorrect).map((r) => r.id),
   };
 }
 
