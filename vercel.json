@@ -1,10 +1,5 @@
 {
   "version": 2,
-  "functions": {
-    "server.js": {
-      "runtime": "@vercel/node"
-    }
-  },
   "headers": [
     {
       "source": "/api/(.*)",
@@ -28,7 +23,7 @@
   "rewrites": [
     {
       "source": "/(.*)",
-      "destination": "server.js"
+      "destination": "/server.js"
     }
   ]
 }
