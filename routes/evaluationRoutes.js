@@ -8,37 +8,85 @@ const Question = require("../models/Question");
 
 const genAI = new GoogleGenerativeAI(process.env.VITE_GEMINI_API_KEY);
 
+// ✅ 1. Updated to handle the crash and map by both ID and Text
 async function getFoundationalAnswerKey() {
-  const questions = await Question.find({ category: "foundationalAssessment" });
-  const answerKey = {};
-  questions.forEach((q) => {
-    // Use the ID from your DB as the key
-    answerKey[q._id.toString()] = q.correctAnswer;
-  });
-  return answerKey;
+  try {
+    const questions = await Question.find({
+      category: "foundationalAssessment",
+      isActive: true,
+    });
+
+    const idMap = {};
+    const textMap = {};
+
+    questions.forEach((q) => {
+      // Safety check: ensure q and q._id exist before calling toString()
+      if (q && q._id) {
+        const qId = q._id.toString();
+        const correct = q.correctAnswer || "";
+        const qText = (q.questionText || "").trim();
+
+        idMap[qId] = correct;
+        textMap[qText] = correct; // Store by text so we can find it if frontend sends text
+      }
+    });
+
+    return { idMap, textMap, total: questions.length };
+  } catch (error) {
+    console.error("Error fetching answer key:", error);
+    return { idMap: {}, textMap: {}, total: 0 };
+  }
 }
+
+// ✅ 2. Updated to look up answers by ID OR by Question Text
 async function calculateFoundationalScore(studentAnswers) {
-  const ANSWER_KEY = await getFoundationalAnswerKey();
+  const { idMap, textMap, total } = await getFoundationalAnswerKey();
+
+  if (total === 0) return { score: 0, correctCount: 0, totalQuestions: 0 };
+
   let correctCount = 0;
-  const totalQuestions = Object.keys(ANSWER_KEY).length;
+  const results = [];
 
-  if (totalQuestions === 0)
-    return { score: 0, correctCount: 0, totalQuestions: 0 };
-
-  const results = Object.entries(ANSWER_KEY).map(([id, correct]) => {
-    const studentAns = studentAnswers[id]; // Looks up by "found_problem_007" etc.
-    const isCorrect =
-      String(studentAns || "").trim() === String(correct || "").trim();
-
-    if (isCorrect) correctCount++;
-    return { id, isCorrect };
+  // We loop through the expected answers
+  // We check if the student provided an answer for that ID or that Text
+  const questions = await Question.find({
+    category: "foundationalAssessment",
+    isActive: true,
   });
+
+  questions.forEach((q) => {
+    const qId = q._id.toString();
+    const qText = (q.questionText || "").trim();
+
+    // LOOKUP: Check if answer exists under the ID or the Text
+    const studentAnswer = studentAnswers[qId] || studentAnswers[qText];
+
+    const normalizedStudent = String(studentAnswer || "")
+      .trim()
+      .toLowerCase();
+    const normalizedCorrect = String(q.correctAnswer || "")
+      .trim()
+      .toLowerCase();
+
+    const isCorrect = normalizedStudent === normalizedCorrect;
+
+    if (isCorrect && studentAnswer) {
+      correctCount++;
+    }
+
+    results.push({
+      questionId: qId,
+      isCorrect: isCorrect,
+    });
+  });
+
+  const scorePercent = Math.round((correctCount / total) * 100);
 
   return {
-    score: Math.round((correctCount / totalQuestions) * 100),
-    correctCount,
-    totalQuestions,
-    wrongAnswers: results.filter((r) => !r.isCorrect).map((r) => r.id),
+    score: scorePercent,
+    correctCount: correctCount,
+    totalQuestions: total,
+    wrongAnswers: results.filter((r) => !r.isCorrect).map((r) => r.questionId),
   };
 }
 async function analyzePrerequisites(foundationalDetails) {
