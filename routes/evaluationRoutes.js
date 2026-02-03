@@ -8,117 +8,321 @@ const Question = require("../models/Question");
 
 const genAI = new GoogleGenerativeAI(process.env.VITE_GEMINI_API_KEY);
 
-// ✅ 1. FETCH ANSWER KEY (Safe from crashes & supports text/ID mapping)
 async function getFoundationalAnswerKey() {
   try {
     const questions = await Question.find({
       category: "foundationalAssessment",
       isActive: true,
-    });
+    }).sort({ order: 1 });
 
-    const answerKey = [];
-    questions.forEach((q) => {
-      // DEFENSIVE CHECK: Ensure question and ID exist
-      if (q && q._id) {
-        answerKey.push({
-          id: q._id.toString(),
-          text: (q.questionText || "").trim(),
-          correct: (q.correctAnswer || "").trim(),
-          subCategory: q.subCategory || "general",
-        });
-      }
-    });
-    return answerKey;
+    return questions.map((q) => ({
+      id: q._id.toString(),
+      text: (q.questionText || "").trim(),
+      correct: (q.correctAnswer || "").trim(),
+      subCategory: q.subCategory || "general",
+      weight: q.weight || 1,
+      isSubjective: !q.options || q.options.length === 0,
+      options: q.options || [],
+    }));
   } catch (error) {
     console.error("❌ Error fetching answer key:", error);
     return [];
   }
 }
 
-// ✅ 2. CALCULATE SCORE (Matches answers using either ID or Question Text)
+// ✅ BATCHED AI GRADING - All subjective questions in ONE API call
+async function gradeAllSubjectiveAnswers(subjectiveQuestions) {
+  if (subjectiveQuestions.length === 0) {
+    return [];
+  }
+
+  const questionsFormatted = subjectiveQuestions
+    .map((q, idx) => `
+QUESTION ${idx + 1}:
+Question Text: ${q.questionText}
+Expected Answer: ${q.correctAnswer}
+Student's Answer: ${q.studentAnswer}
+Max Points: ${q.weight}
+`)
+    .join("\n---\n");
+
+  const prompt = `You are grading ${subjectiveQuestions.length} open-ended assessment questions. 
+
+For each question, evaluate the student's answer and award points based on understanding:
+- Full points if answer demonstrates clear understanding of the concept
+- 75% if answer is mostly correct with minor gaps
+- 50% if answer shows partial understanding
+- 25% if answer shows minimal understanding or effort
+- 0% if answer is wrong, nonsensical, or shows no understanding
+
+${questionsFormatted}
+
+Respond ONLY with valid JSON array (one object per question, in order):
+[
+  {
+    "questionIndex": 0,
+    "pointsAwarded": number (0 to max points),
+    "percentageAwarded": number (0 to 100),
+    "reasoning": "Brief explanation (1-2 sentences)"
+  },
+  ...
+]`;
+
+  try {
+    const model = genAI.getGenerativeModel({
+      model: "gemini-1.5-flash",
+      generationConfig: { responseMimeType: "application/json" },
+    });
+
+    const aiResponse = await model.generateContent(prompt);
+    const parsed = JSON.parse(aiResponse.response.text());
+    
+    return parsed;
+  } catch (error) {
+    console.error("❌ Batched AI grading error:", error);
+    // Fallback: Give 50% credit to all if AI fails
+    return subjectiveQuestions.map((_, idx) => ({
+      questionIndex: idx,
+      pointsAwarded: subjectiveQuestions[idx].weight * 0.5,
+      percentageAwarded: 50,
+      reasoning: "AI grading unavailable - partial credit given",
+    }));
+  }
+}
+
 async function calculateFoundationalScore(studentAnswers) {
   const answerKey = await getFoundationalAnswerKey();
 
   if (answerKey.length === 0) {
-    return { score: 0, correctCount: 0, totalQuestions: 0, results: [] };
+    return {
+      score: 0,
+      earnedPoints: 0,
+      totalPossible: 0,
+      correctCount: 0,
+      totalQuestions: 0,
+      results: [],
+      wrongAnswers: [],
+      subjectiveGradingDetails: [],
+    };
   }
 
-  let correctCount = 0;
+  let totalEarnedPoints = 0;
+  let totalPossiblePoints = 0;
+  let correctCount = 0; // ✅ Actual count of correct answers
+  const totalQuestions = answerKey.length; // ✅ Actual count of questions
   const results = [];
+  const wrongAnswers = []; // ✅ Track wrong answers
+  const subjectiveQuestionsToGrade = [];
 
-  answerKey.forEach((q) => {
-    // LOOKUP: Try ID first, then Question Text (handles your frontend keys)
+  // ✅ STEP 1: Grade objective questions & collect subjective ones
+  answerKey.forEach((q, index) => {
     const studentAnswer = studentAnswers[q.id] || studentAnswers[q.text];
+    totalPossiblePoints += q.weight;
 
-    const normalizedStudent = String(studentAnswer || "")
-      .trim()
-      .toLowerCase();
-    const normalizedCorrect = String(q.correct).trim().toLowerCase();
+    if (q.isSubjective) {
+      // Collect for batch grading
+      if (!studentAnswer || String(studentAnswer).trim().length < 5) {
+        // Too short = 0 points immediately
+        results.push({
+          questionId: q.id,
+          questionText: q.text,
+          studentAnswer: studentAnswer || "Not Answered",
+          correctAnswer: "[Open-ended - AI Graded]",
+          isCorrect: false,
+          weight: q.weight,
+          earnedPoints: 0,
+          maxPoints: q.weight,
+          gradingReasoning: "No substantial answer provided",
+          isSubjective: true,
+          subCategory: q.subCategory,
+        });
+      } else {
+        // Queue for AI grading
+        subjectiveQuestionsToGrade.push({
+          index: index,
+          questionId: q.id,
+          questionText: q.text,
+          correctAnswer: q.correct,
+          studentAnswer: studentAnswer,
+          weight: q.weight,
+          subCategory: q.subCategory,
+        });
+      }
+    } else {
+      // ✅ OBJECTIVE GRADING (Multiple Choice)
+      const normalizedStudent = String(studentAnswer || "").trim().toLowerCase();
+      const normalizedCorrect = String(q.correct).trim().toLowerCase();
 
-    const isCorrect = normalizedStudent === normalizedCorrect;
+      let isCorrect = false;
+      let earnedPoints = 0;
 
-    if (isCorrect && studentAnswer) {
-      correctCount++;
+      if (normalizedStudent === normalizedCorrect && studentAnswer) {
+        isCorrect = true;
+        earnedPoints = q.weight;
+        correctCount++; // ✅ Increment correct count
+      } else {
+        // ✅ Track wrong answers
+        wrongAnswers.push({
+          question: q.text,
+          studentAnswer: studentAnswer || "Not Answered",
+          correctAnswer: q.correct,
+          subCategory: q.subCategory,
+        });
+      }
+
+      totalEarnedPoints += earnedPoints;
+
+      results.push({
+        questionId: q.id,
+        questionText: q.text,
+        studentAnswer: studentAnswer || "Not Answered",
+        correctAnswer: q.correct,
+        isCorrect: isCorrect,
+        weight: q.weight,
+        earnedPoints: earnedPoints,
+        maxPoints: q.weight,
+        gradingReasoning: isCorrect ? "Correct" : `Incorrect. Expected: "${q.correct}"`,
+        isSubjective: false,
+        subCategory: q.subCategory,
+      });
     }
-
-    results.push({
-      questionId: q.id,
-      questionText: q.text,
-      studentAnswer: studentAnswer || "Not Answered",
-      correctAnswer: q.correct,
-      subCategory: q.subCategory,
-      isCorrect: isCorrect,
-    });
   });
 
-  const totalQuestions = answerKey.length;
-  const scorePercent = Math.round((correctCount / totalQuestions) * 100);
+  // ✅ STEP 2: Batch grade all subjective questions at once
+  let subjectiveGradingDetails = [];
+  
+  if (subjectiveQuestionsToGrade.length > 0) {
+    console.log(`🤖 Batch grading ${subjectiveQuestionsToGrade.length} subjective questions...`);
+    
+    const gradingResults = await gradeAllSubjectiveAnswers(subjectiveQuestionsToGrade);
+
+    gradingResults.forEach((grading) => {
+      const q = subjectiveQuestionsToGrade[grading.questionIndex];
+      const earnedPoints = Math.min(grading.pointsAwarded, q.weight);
+      const isCorrect = grading.percentageAwarded >= 75; // 75%+ = "correct"
+
+      if (isCorrect) {
+        correctCount++; // ✅ Count as correct if 75%+
+      } else {
+        wrongAnswers.push({
+          question: q.questionText,
+          studentAnswer: q.studentAnswer,
+          correctAnswer: `[Expected concept: ${q.correctAnswer}]`,
+          subCategory: q.subCategory,
+          aiReasoning: grading.reasoning,
+        });
+      }
+
+      totalEarnedPoints += earnedPoints;
+
+      results.push({
+        questionId: q.questionId,
+        questionText: q.questionText,
+        studentAnswer: q.studentAnswer,
+        correctAnswer: "[Open-ended - AI Graded]",
+        isCorrect: isCorrect,
+        weight: q.weight,
+        earnedPoints: earnedPoints,
+        maxPoints: q.weight,
+        gradingReasoning: grading.reasoning,
+        percentageAwarded: grading.percentageAwarded,
+        isSubjective: true,
+        subCategory: q.subCategory,
+      });
+
+      subjectiveGradingDetails.push({
+        question: q.questionText,
+        studentAnswer: q.studentAnswer,
+        pointsAwarded: earnedPoints,
+        maxPoints: q.weight,
+        percentage: grading.percentageAwarded,
+        reasoning: grading.reasoning,
+      });
+    });
+  }
+
+  // ✅ STEP 3: Calculate final score
+  const scorePercent = Math.round((totalEarnedPoints / totalPossiblePoints) * 100);
 
   return {
     score: scorePercent,
-    correctCount: correctCount,
-    totalQuestions: totalQuestions,
-    wrongAnswers: results.filter((r) => !r.isCorrect).map((r) => r.questionId),
-    detailedResults: results,
+    earnedPoints: totalEarnedPoints,
+    totalPossible: totalPossiblePoints,
+    correctCount: correctCount, // ✅ Now this is an actual count
+    totalQuestions: totalQuestions, // ✅ Now this is an actual count
+    results: results,
+    wrongAnswers: wrongAnswers, // ✅ Now this exists
+    subjectiveGradingDetails: subjectiveGradingDetails,
   };
 }
 
-// ✅ 3. ANALYZE CATEGORIES (Maps foundational performance to 0-5 scales)
+// ✅ ANALYZE CATEGORIES (Updated to use correct field names)
 async function analyzePrerequisites(foundationalDetails) {
   if (!foundationalDetails) return null;
 
-  const results = foundationalDetails.detailedResults || [];
+  const results = foundationalDetails.results || []; // ✅ Changed from detailedResults
 
-  const getCatScore = (catName) => {
-    const catQuestions = results.filter((r) => r.subCategory === catName);
-    if (catQuestions.length === 0)
+  const getCatScore = (targetSubCategories) => {
+    const targets = Array.isArray(targetSubCategories)
+      ? targetSubCategories
+      : [targetSubCategories];
+
+    const catQuestions = results.filter((r) => targets.includes(r.subCategory));
+
+    if (catQuestions.length === 0) {
       return Math.round(foundationalDetails.score / 20);
-    const correct = catQuestions.filter((r) => r.isCorrect).length;
-    return Math.round((correct / catQuestions.length) * 5);
+    }
+
+    const totalPossibleWeight = catQuestions.reduce(
+      (sum, q) => sum + (q.weight || 1),
+      0
+    );
+    const totalEarnedWeight = catQuestions.reduce(
+      (sum, q) => sum + (q.earnedPoints || 0),
+      0
+    );
+
+    return Math.round((totalEarnedWeight / totalPossibleWeight) * 5);
   };
 
-  const mathScore = getCatScore("math") || getCatScore("prerequisites");
-  const techScore = getCatScore("technical") || getCatScore("problemSolving");
-  const commsScore = getCatScore("communication");
-  const timeScore = getCatScore("studyHabits") || 3;
+  const mathScore = getCatScore(["math", "logic"]);
+  const techScore = getCatScore(["technical", "problemSolving", "programming"]);
+  const commsScore = getCatScore(["communication", "english", "literacy"]);
+  const timeScore = getCatScore(["studyHabits", "logistics"]) || 3;
 
   const overallScore = Math.round(
-    (mathScore + techScore + commsScore + timeScore) / 4,
+    (mathScore + techScore + commsScore + timeScore) / 4
   );
 
+  const warnings = [];
+  if (mathScore < 3) warnings.push("Mathematical logic needs reinforcement");
+  if (techScore < 3) warnings.push("Technical problem-solving gaps detected");
+  if (foundationalDetails.score < 50)
+    warnings.push("Overall foundational readiness is low");
+
+  const recommendations = [];
+  if (mathScore < 3)
+    recommendations.push("Practice basic algebra and logic puzzles");
+  if (techScore < 3)
+    recommendations.push("Explore introductory coding or electronics tutorials");
+  if (commsScore < 3)
+    recommendations.push("Focus on technical documentation and reading comprehension");
+
   return {
-    summary: `Student shows foundational readiness`,
+    summary:
+      foundationalDetails.score > 70
+        ? "Student shows strong foundational readiness for technical programs."
+        : "Student shows potential but may require additional foundational support.",
     mathScore,
     technicalScore: techScore,
     communicationScore: commsScore,
     timeScore,
     overallScore,
-    warnings:
-      foundationalDetails.score < 50 ? ["Foundational gaps detected"] : [],
+    warnings,
     recommendations:
-      foundationalDetails.score < 70
-        ? ["Review core technical and math concepts"]
-        : [],
+      recommendations.length > 0
+        ? recommendations
+        : ["Maintain current study habits and progress"],
   };
 }
 
@@ -161,8 +365,14 @@ router.post("/evaluate-assessment", async (req, res) => {
   console.log("🎯 /api/evaluate-assessment endpoint hit!");
 
   try {
-    const { userId, fullName, email, preferredCourse, answers, programScores, frontendCalculatedScore } =
-      req.body;
+    const {
+      userId,
+      fullName,
+      email,
+      preferredCourse,
+      answers,
+      programScores,
+    } = req.body;
 
     if (!userId || !answers) {
       return res.status(400).json({ error: "Missing required fields" });
@@ -173,7 +383,7 @@ router.post("/evaluate-assessment", async (req, res) => {
 
     let foundationalSection = "";
     let prereqAnalysis = null;
-    let foundationalScore = frontendCalculatedScore || 0;
+    let foundationalScore = 0;
     let weaknesses = [];
     let foundationalDetails = null;
 
@@ -181,25 +391,36 @@ router.post("/evaluate-assessment", async (req, res) => {
       answers.foundationalAssessment &&
       Object.keys(answers.foundationalAssessment).length > 0
     ) {
-      console.log("🔍 Analyzing Foundational Assessment...");
+      console.log("🔍 Analyzing Foundational Assessment with AI grading...");
 
       foundationalDetails = await calculateFoundationalScore(
-        answers.foundationalAssessment,
+        answers.foundationalAssessment
       );
+      
       prereqAnalysis = await analyzePrerequisites(foundationalDetails);
 
       foundationalScore = foundationalDetails.score;
-      weaknesses = foundationalDetails.wrongAnswers;
+      weaknesses = foundationalDetails.wrongAnswers; // ✅ Now this exists
 
+      // ✅ Now the text is accurate
       foundationalSection = `
 FOUNDATIONAL ASSESSMENT:
 - Score: ${foundationalScore}% (${foundationalDetails.correctCount}/${foundationalDetails.totalQuestions} correct)
+- Points Earned: ${foundationalDetails.earnedPoints}/${foundationalDetails.totalPossible}
 - Math Foundation: ${prereqAnalysis.mathScore}/5
 - Technical Aptitude: ${prereqAnalysis.technicalScore}/5  
 - Communication Skills: ${prereqAnalysis.communicationScore}/5
 - Time Commitment: ${prereqAnalysis.timeScore}/5
 - Overall Readiness: ${prereqAnalysis.overallScore}/5
 `;
+
+      // ✅ Optional: Include subjective grading summary
+      if (foundationalDetails.subjectiveGradingDetails.length > 0) {
+        foundationalSection += `\nSUBJECTIVE QUESTIONS GRADED: ${foundationalDetails.subjectiveGradingDetails.length}\n`;
+        foundationalDetails.subjectiveGradingDetails.forEach((detail, idx) => {
+          foundationalSection += `  ${idx + 1}. ${detail.question.substring(0, 50)}... - ${detail.percentage}% (${detail.reasoning})\n`;
+        });
+      }
     }
 
     const prompt = `
@@ -250,7 +471,7 @@ RESPONSE REQUIREMENTS:
 8. **successRoadmap**: A list of 3-5 specific topics or skills the student should study BEFORE starting the recommended program to ensure success make it beginner friendly topic.
 9. **examAnalysis**: ${
       foundationalScore > 0
-        ? `The student scored ${foundationalScore}% on the foundational exam. Provide a balanced, encouraging analysis that:
+        ? `The student scored ${foundationalScore}% on the foundational exam (${foundationalDetails?.correctCount}/${foundationalDetails?.totalQuestions} questions correct). Provide a balanced, encouraging analysis that:
    - If score is 70%+: Acknowledge strong performance and mention 1-2 areas for minor improvement
    - If score is 50-69%: Note moderate performance, highlight strengths, and suggest 2-3 specific areas to review
    - If score is 30-49%: Recognize effort, identify 3-4 key areas needing focused study, provide encouragement
@@ -303,16 +524,16 @@ Respond ONLY with valid JSON (no markdown, no explanation):
   "preparationNeeded": ["topic 1", "topic 2", "topic 3"]
 }`;
 
-    console.log("🤖 Calling Gemini API...");
+    console.log("🤖 Calling Gemini API for final evaluation...");
     const model = genAI.getGenerativeModel({
-      model: "gemini-3-flash-preview",
+      model: "gemini-1.5-flash",
       generationConfig: { responseMimeType: "application/json" },
     });
 
     const aiResponse = await model.generateContent(prompt);
     const parsed = JSON.parse(aiResponse.response.text());
 
-    // ✅ SAVE METADATA TO DATABASE (Answers NOT saved to keep DB small)
+    // ✅ SAVE TO DATABASE
     const evaluationDoc = new Evaluation({
       userId,
       userName: fullName,
@@ -333,7 +554,7 @@ Respond ONLY with valid JSON (no markdown, no explanation):
 
     await evaluationDoc.save();
 
-    // ✅ SEND RESPONSE (Include answers back so Frontend can show results in memory)
+    // ✅ SEND COMPLETE RESPONSE
     res.json({
       success: true,
       summary: parsed.summary,
@@ -345,16 +566,17 @@ Respond ONLY with valid JSON (no markdown, no explanation):
       percent: parsed.percent,
       programScores: programScores || {},
       submissionDate: new Date().toISOString(),
-      answers, // Return answers to the client
+      answers,
       categoryExplanations: parsed.categoryExplanations,
       categoryScores: parsed.categoryScores,
       preparationNeeded: parsed.preparationNeeded,
       evaluationId: evaluationDoc._id,
       successRoadmap: parsed.successRoadmap,
       foundationalScore: foundationalScore,
-      weaknesses: weaknesses,
+      weaknesses: weaknesses, // ✅ Now populated
       prereqAnalysis: prereqAnalysis,
       examAnalysis: parsed.examAnalysis,
+      foundationalDetails: foundationalDetails, // ✅ Complete grading breakdown
     });
   } catch (error) {
     console.error("❌ Evaluation error:", error);
@@ -362,7 +584,7 @@ Respond ONLY with valid JSON (no markdown, no explanation):
   }
 });
 
-// ✅ UTILITY ROUTES
+// ✅ UTILITY ROUTES (unchanged)
 router.post("/save-evaluation", async (req, res) => {
   try {
     const { userId, recommendedCourse, percent } = req.body;
