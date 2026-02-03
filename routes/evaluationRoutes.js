@@ -157,7 +157,10 @@ async function calculateFoundationalScore(studentAnswers) {
         .toLowerCase();
       const normalizedCorrect = String(q.correct).trim().toLowerCase();
 
-   
+      // ✅ Now safe to log here — variables are in scope
+      console.log(
+        `Comparing ID: ${q.id} | User: "${normalizedStudent}" | Correct: "${normalizedCorrect}"`,
+      );
 
       let isCorrect = false;
       let earnedPoints = 0;
