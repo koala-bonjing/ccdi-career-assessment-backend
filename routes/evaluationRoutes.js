@@ -8,7 +8,7 @@ const Question = require("../models/Question");
 
 const genAI = new GoogleGenerativeAI(process.env.VITE_GEMINI_API_KEY);
 
-// ✅ FETCH ANSWER KEY FROM DATABASE
+// ✅ 1. Update to use the "correctAnswer" field from your DB
 async function getFoundationalAnswerKey() {
   try {
     const questions = await Question.find({
@@ -18,11 +18,8 @@ async function getFoundationalAnswerKey() {
 
     const answerKey = {};
     questions.forEach((question) => {
-      // Assuming the LAST option in the array is the correct answer
-      // OR add a "correctAnswer" field to your Question schema
-      if (question.options && question.options.length > 0) {
-        answerKey[question._id] = question.options[question.options.length - 1];
-      }
+      // Use the explicit correctAnswer field from your database
+      answerKey[question._id] = question.correctAnswer;
     });
 
     return answerKey;
@@ -80,160 +77,61 @@ async function calculateFoundationalScore(studentAnswers) {
   };
 }
 
-// ✅ ANALYZE PREREQUISITES FROM DATABASE
+// ✅ 2. Update to be dynamic (stop hardcoding found_prereq_001)
 async function analyzePrerequisites(foundational) {
-  if (!foundational)
-    return {
-      summary: "No foundational data provided",
-      mathScore: 0,
-      technicalScore: 0,
-      communicationScore: 0,
-      timeScore: 0,
-      overallScore: 0,
-      warnings: [],
-      recommendations: [],
-    };
-
   const FOUNDATIONAL_ANSWER_KEY = await getFoundationalAnswerKey();
 
-  // Calculate scores based on actual answers
-  let mathScore = 0;
-  let techScore = 0;
-  let communicationScore = 0;
-  let timeScore = 0;
+  const scores = {
+    math: { correct: 0, total: 0 },
+    technical: { correct: 0, total: 0 },
+    communication: { correct: 0, total: 0 },
+    problemSolving: { correct: 0, total: 0 }, // Added based on your DB snippet
+  };
 
-  // Math questions (prereq_001-003)
-  if (
-    foundational["found_prereq_001"] ===
-    FOUNDATIONAL_ANSWER_KEY["found_prereq_001"]
-  )
-    mathScore += 2;
-  if (
-    foundational["found_prereq_002"] ===
-    FOUNDATIONAL_ANSWER_KEY["found_prereq_002"]
-  )
-    mathScore += 2;
-  if (
-    foundational["found_prereq_003"] ===
-    FOUNDATIONAL_ANSWER_KEY["found_prereq_003"]
-  )
-    mathScore += 1;
+  // Get all questions to check their subCategories
+  const questions = await Question.find({ category: "foundationalAssessment" });
 
-  // Technical questions (prereq_006-012)
-  if (
-    foundational["found_prereq_006"] ===
-    FOUNDATIONAL_ANSWER_KEY["found_prereq_006"]
-  )
-    techScore += 2;
-  if (
-    foundational["found_prereq_007"] ===
-    FOUNDATIONAL_ANSWER_KEY["found_prereq_007"]
-  )
-    techScore += 1;
-  if (
-    foundational["found_prereq_008"] ===
-    FOUNDATIONAL_ANSWER_KEY["found_prereq_008"]
-  )
-    techScore += 1;
-  if (
-    foundational["found_prereq_009"] ===
-    FOUNDATIONAL_ANSWER_KEY["found_prereq_009"]
-  )
-    techScore += 1;
+  questions.forEach((q) => {
+    const studentAns = foundational[q._id];
+    const isCorrect =
+      String(studentAns || "").trim() === String(q.correctAnswer || "").trim();
 
-  // Communication (prereq_004-005, 013-015)
-  if (
-    foundational["found_prereq_004"] ===
-    FOUNDATIONAL_ANSWER_KEY["found_prereq_004"]
-  )
-    communicationScore += 2;
-  if (
-    foundational["found_prereq_005"] ===
-    FOUNDATIONAL_ANSWER_KEY["found_prereq_005"]
-  )
-    communicationScore += 1;
-  if (
-    foundational["found_prereq_013"] ===
-    FOUNDATIONAL_ANSWER_KEY["found_prereq_013"]
-  )
-    communicationScore += 1;
-  if (
-    foundational["found_prereq_014"] ===
-    FOUNDATIONAL_ANSWER_KEY["found_prereq_014"]
-  )
-    communicationScore += 1;
-  if (
-    foundational["found_prereq_015"] ===
-    FOUNDATIONAL_ANSWER_KEY["found_prereq_015"]
-  )
-    communicationScore += 1;
+    // Map subCategory to our scoring buckets
+    let bucket = "technical"; // default
+    if (q.subCategory?.includes("math")) bucket = "math";
+    if (q.subCategory?.includes("communication")) bucket = "communication";
+    if (q.subCategory?.includes("problem")) bucket = "problemSolving";
 
-  // Time/Study habits (study_001-005)
-  if (
-    foundational["found_study_001"] ===
-    FOUNDATIONAL_ANSWER_KEY["found_study_001"]
-  )
-    timeScore += 2;
-  if (
-    foundational["found_study_002"] ===
-    FOUNDATIONAL_ANSWER_KEY["found_study_002"]
-  )
-    timeScore += 1;
-  if (
-    foundational["found_study_003"] ===
-    FOUNDATIONAL_ANSWER_KEY["found_study_003"]
-  )
-    timeScore += 1;
-  if (
-    foundational["found_study_004"] ===
-    FOUNDATIONAL_ANSWER_KEY["found_study_004"]
-  )
-    timeScore += 1;
-  if (
-    foundational["found_study_005"] ===
-    FOUNDATIONAL_ANSWER_KEY["found_study_005"]
-  )
-    timeScore += 1;
+    if (scores[bucket]) {
+      scores[bucket].total++;
+      if (isCorrect) scores[bucket].correct++;
+    }
+  });
 
-  // Convert to 0-5 scale
-  mathScore = Math.min(5, Math.round(mathScore));
-  techScore = Math.min(5, Math.round((techScore * 5) / 6));
-  communicationScore = Math.min(5, Math.round((communicationScore * 5) / 6));
-  timeScore = Math.min(5, Math.round((timeScore * 5) / 5));
+  // Calculate 0-5 scales
+  const getScale = (cat) =>
+    scores[cat].total > 0
+      ? Math.round((scores[cat].correct / scores[cat].total) * 5)
+      : 0;
+
+  const mathScore = getScale("math");
+  const techScore = getScale("technical");
+  const communicationScore = getScale("communication");
+  const problemScore = getScale("problemSolving");
+
   const overallScore = Math.round(
-    (mathScore + techScore + communicationScore + timeScore) / 4,
+    (mathScore + techScore + communicationScore + problemScore) / 4,
   );
 
-  // Generate warnings and recommendations
-  const warnings = [];
-  const recommendations = [];
-
-  if (mathScore < 3) {
-    warnings.push("Limited math background");
-    recommendations.push("Review basic algebra and percentages");
-  }
-
-  if (techScore < 3) {
-    warnings.push("Limited technical experience");
-    recommendations.push("Practice basic computer skills before classes start");
-  }
-
-  if (timeScore < 3) {
-    warnings.push("Limited study time available");
-    recommendations.push(
-      "Consider part-time enrollment or time management strategies",
-    );
-  }
-
   return {
-    summary: `Student shows ${overallScore >= 4 ? "strong" : overallScore >= 3 ? "moderate" : "basic"} foundational readiness`,
+    summary: `Student shows foundational readiness`,
     mathScore,
     technicalScore: techScore,
     communicationScore,
-    timeScore,
+    timeScore: problemScore, // Using problem solving as a proxy or add a new field
     overallScore,
-    warnings,
-    recommendations,
+    warnings: overallScore < 3 ? ["Foundational gaps detected"] : [],
+    recommendations: overallScore < 3 ? ["Review core concepts"] : [],
   };
 }
 
