@@ -41,7 +41,22 @@ async function calculateFoundationalScore(studentAnswers) {
     wrongAnswers: results.filter((r) => !r.isCorrect).map((r) => r.id),
   };
 }
+async function analyzePrerequisites(foundationalDetails) {
+  const score = foundationalDetails.score;
+  const scaleValue = Math.round(score / 20); // Converts 0-100% to 0-5 scale
 
+  return {
+    summary: `Student shows foundational readiness`,
+    mathScore: scaleValue,
+    technicalScore: scaleValue,
+    communicationScore: scaleValue,
+    timeScore: scaleValue,
+    overallScore: scaleValue,
+    warnings: score < 50 ? ["Foundational gaps detected"] : [],
+    recommendations:
+      score < 70 ? ["Review core concepts before starting classes"] : [],
+  };
+}
 // Save evaluation results
 router.post("/save-evaluation", async (req, res) => {
   try {
