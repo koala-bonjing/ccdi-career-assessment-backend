@@ -3,11 +3,6 @@ const mongoose = require("mongoose");
 
 const questionSchema = new mongoose.Schema(
   {
-    _id: {  // ✅ ADD THIS FIELD
-      type: String,
-      unique: true,
-      sparse: true,
-    },
     questionText: {
       type: String,
       required: true,
@@ -16,23 +11,30 @@ const questionSchema = new mongoose.Schema(
     category: {
       type: String,
       enum: [
-        "foundationalAssessment",  // ✅ ADD THIS
+        "foundationalAssessment", // ✅ ADD THIS
         "academicAptitude",
         "technicalSkills",
         "careerInterest",
         "learningStyle",
-        "learningWorkStyle", 
+        "learningWorkStyle",
       ],
       required: true,
+    },
+    questionType: {
+      type: String,
+      enum: ["multiple_choice", "self_assessment", "open_ended"],
+      required: function () {
+        return this.category === "foundationalAssessment";
+      },
     },
     subCategory: {
       type: String,
       enum: [
-        "prerequisites",  // ✅ ADD THESE THREE
+        "prerequisites", // ✅ ADD THESE THREE
         "studyHabits",
         "problemSolving",
         "Learning Preferences",
-        "Work Style Preferences", 
+        "Work Style Preferences",
         "Financial & Time Resources",
         "Career Goals & Logistics",
         null,
@@ -42,7 +44,7 @@ const questionSchema = new mongoose.Schema(
     program: {
       type: String,
       enum: [
-        "ALL",  // ✅ ADD THIS for foundational questions
+        "ALL", // ✅ ADD THIS for foundational questions
         "BSCS",
         "BSIT",
         "BSIS",
@@ -50,6 +52,16 @@ const questionSchema = new mongoose.Schema(
         "BSET Electrical Technology",
       ],
       required: true,
+    },
+    scoringRubric: {
+      type: Map,
+      of: Number,
+      default: null,
+    },
+    correctAnswer: {
+      type: String,
+      default: null,
+      trim: true,
     },
     weight: {
       type: Number,
@@ -59,15 +71,10 @@ const questionSchema = new mongoose.Schema(
     },
     options: {
       type: [String],
-      default: [
-        "Strongly Disagree",
-        "Disagree",
-        "Neutral",
-        "Agree",
-        "Strongly Agree",
-      ],
+      default: [],
     },
-    helperText: {  // ✅ ADD THIS FIELD
+    helperText: {
+      
       type: String,
       default: null,
     },
@@ -82,7 +89,7 @@ const questionSchema = new mongoose.Schema(
   },
   {
     timestamps: true,
-  }
+  },
 );
 
 module.exports = mongoose.model("Question", questionSchema);
