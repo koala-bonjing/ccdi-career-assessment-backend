@@ -607,7 +607,7 @@ router.post("/evaluate-assessment", async (req, res) => {
     const aiResponse = await model.generateContent(prompt);
     const parsed = JSON.parse(aiResponse.response.text());
 
-    // ✅ SAVE TO DATABASE
+    // ✅ SAVE TO DATABASE Yess
     const evaluationDoc = new Evaluation({
       userId,
       userName: fullName,
