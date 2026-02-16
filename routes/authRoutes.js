@@ -3,7 +3,7 @@ const express = require("express");
 const crypto = require("crypto");
 const router = express.Router();
 const User = require("../models/User");
-const { sendVerificationCode } = require("../utils/emailServices");
+const { sendVerificationCode, sendPasswordResetEmail } = require("../utils/emailServices");
 
 // Generate random 6-digit code
 const generateVerificationCode = () => {
@@ -347,6 +347,224 @@ router.post("/login", async (req, res) => {
   } catch (error) {
     console.error("Login error:", error);
     res.status(500).json({ message: "Server error during login" });
+  }
+});
+
+// 🔐 NEW: Forgot Password - Send reset code
+router.post("/forgot-password", async (req, res) => {
+  try {
+    const { email } = req.body;
+
+    if (!email) {
+      return res.status(400).json({
+        message: "Email is required",
+      });
+    }
+
+    // Find user by email
+    const user = await User.findOne({ email: email.toLowerCase() });
+
+    if (!user) {
+      // For security, don't reveal if email exists or not
+      return res.json({
+        message: "If an account exists with this email, you will receive a password reset code shortly.",
+      });
+    }
+
+    // Check if user is verified
+    if (!user.isVerified) {
+      return res.status(400).json({
+        message: "Please verify your email first before resetting password.",
+      });
+    }
+
+    // Generate 6-digit reset code (similar to verification code)
+    const resetCode = generateVerificationCode();
+    const resetCodeExpires = new Date(Date.now() + 15 * 60 * 1000); // 15 minutes
+
+    // Save reset code to user
+    user.passwordResetCode = resetCode;
+    user.passwordResetExpires = resetCodeExpires;
+    await user.save();
+
+    // Send reset email
+    const emailSent = await sendPasswordResetEmail(
+      email,
+      user.fullName,
+      resetCode
+    );
+
+    if (!emailSent) {
+      return res.status(500).json({
+        message: "Failed to send password reset email. Please try again.",
+      });
+    }
+
+    res.json({
+      message: "🔐 Password reset code sent to your email. Please check your inbox.",
+    });
+  } catch (error) {
+    console.error("Forgot password error:", error);
+    res.status(500).json({
+      message: "Server error while processing password reset",
+    });
+  }
+});
+
+// 🔐 NEW: Verify Reset Code
+router.post("/verify-reset-code", async (req, res) => {
+  try {
+    const { email, code } = req.body;
+
+    if (!email || !code) {
+      return res.status(400).json({
+        message: "Email and reset code are required",
+      });
+    }
+
+    const user = await User.findOne({ email: email.toLowerCase() });
+
+    if (!user) {
+      return res.status(400).json({
+        message: "Invalid reset code",
+      });
+    }
+
+    if (!user.passwordResetCode) {
+      return res.status(400).json({
+        message: "No password reset requested for this account",
+      });
+    }
+
+    if (user.passwordResetCode !== code) {
+      return res.status(400).json({
+        message: "Invalid reset code. Please check and try again.",
+      });
+    }
+
+    if (user.passwordResetExpires < new Date()) {
+      return res.status(400).json({
+        message: "Reset code has expired. Please request a new one.",
+      });
+    }
+
+    // Code is valid - return success
+    res.json({
+      message: "✅ Reset code verified successfully",
+      email: user.email,
+    });
+  } catch (error) {
+    console.error("Verify reset code error:", error);
+    res.status(500).json({
+      message: "Server error while verifying reset code",
+    });
+  }
+});
+
+// 🔐 NEW: Reset Password
+router.post("/reset-password", async (req, res) => {
+  try {
+    const { email, code, newPassword } = req.body;
+
+    if (!email || !code || !newPassword) {
+      return res.status(400).json({
+        message: "Email, reset code, and new password are required",
+      });
+    }
+
+    // Validate password strength
+    if (newPassword.length < 8) {
+      return res.status(400).json({
+        message: "Password must be at least 8 characters long",
+      });
+    }
+
+    const user = await User.findOne({ email: email.toLowerCase() });
+
+    if (!user) {
+      return res.status(400).json({
+        message: "Invalid reset code",
+      });
+    }
+
+    if (!user.passwordResetCode || user.passwordResetCode !== code) {
+      return res.status(400).json({
+        message: "Invalid reset code",
+      });
+    }
+
+    if (user.passwordResetExpires < new Date()) {
+      return res.status(400).json({
+        message: "Reset code has expired. Please request a new one.",
+      });
+    }
+
+    // Update password (will be hashed by the pre-save middleware in User model)
+    user.password = newPassword;
+    user.passwordResetCode = undefined;
+    user.passwordResetExpires = undefined;
+    await user.save();
+
+    res.json({
+      message: "✅ Password reset successfully! You can now log in with your new password.",
+    });
+  } catch (error) {
+    console.error("Reset password error:", error);
+    res.status(500).json({
+      message: "Server error while resetting password",
+    });
+  }
+});
+
+// 🔐 NEW: Resend Reset Code
+router.post("/resend-reset-code", async (req, res) => {
+  try {
+    const { email } = req.body;
+
+    if (!email) {
+      return res.status(400).json({
+        message: "Email is required",
+      });
+    }
+
+    const user = await User.findOne({ email: email.toLowerCase() });
+
+    if (!user) {
+      // For security, don't reveal if email exists
+      return res.json({
+        message: "If an account exists with this email, you will receive a new reset code shortly.",
+      });
+    }
+
+    // Generate new reset code
+    const resetCode = generateVerificationCode();
+    const resetCodeExpires = new Date(Date.now() + 15 * 60 * 1000);
+
+    user.passwordResetCode = resetCode;
+    user.passwordResetExpires = resetCodeExpires;
+    await user.save();
+
+    // Send reset email
+    const emailSent = await sendPasswordResetEmail(
+      email,
+      user.fullName,
+      resetCode
+    );
+
+    if (!emailSent) {
+      return res.status(500).json({
+        message: "Failed to send reset code",
+      });
+    }
+
+    res.json({
+      message: "📬 New reset code sent to your email",
+    });
+  } catch (error) {
+    console.error("Resend reset code error:", error);
+    res.status(500).json({
+      message: "Server error while resending reset code",
+    });
   }
 });
 

@@ -45,6 +45,15 @@ const userSchema = new mongoose.Schema(
       type: Date,
       default: null,
     },
+    // 🔐 NEW: Password Reset Fields
+    passwordResetCode: {
+      type: String,
+      default: null,
+    },
+    passwordResetExpires: {
+      type: Date,
+      default: null,
+    },
     assessmentHistory: [
       {
         type: mongoose.Schema.Types.ObjectId,

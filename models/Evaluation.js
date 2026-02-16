@@ -83,6 +83,10 @@ const evaluationSchema = new mongoose.Schema(
       type: String,
       default: "",
     },
+    weakness: {
+      type: String,
+      default: "",
+    },
 
     // ✅ Foundational assessment data
     foundationalScore: {
