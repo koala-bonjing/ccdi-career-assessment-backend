@@ -9,6 +9,7 @@ const authRoutes = require("./routes/authRoutes");
 const assessmentRoutes = require("./routes/assessmentRoutes");
 const questionRoute = require("./routes/questionRoutes");
 const evaluationRoute = require("./routes/evaluationRoutes");
+const userRoutes = require("./routes/userRoutes");
 
 const app = express();
 const PORT = process.env.PORT || 4000;
@@ -55,6 +56,7 @@ app.use("/api/auth", authRoutes);
 app.use("/api/evaluations", assessmentRoutes);
 app.use("/api/questions", questionRoute);
 app.use("/api/evaluations", evaluationRoute);
+app.use("/api/users", userRoutes);
 
 // ✅ 404 Handler - MUST BE LAST (after all other routes)
 app.use((req, res) => {

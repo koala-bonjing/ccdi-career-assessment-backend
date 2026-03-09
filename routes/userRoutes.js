@@ -3,6 +3,22 @@ const router = express.Router();
 const User = require("../models/User");
 const Evaluation = require("../models/Evaluation"); // ✅ Don't forget this
 
+// GET all users (admin only)
+router.get("/", async (req, res) => {
+  try {
+    // Optional: Add admin check here
+    // if (!req.user?.isAdmin) return res.status(403).json({ message: "Admin access required" });
+
+    const users = await User.find()
+      .select("-password -__v") // Exclude sensitive fields
+      .sort({ createdAt: -1 });
+
+    res.status(200).json({ success: true, users });
+  } catch (error) {
+    console.error("Fetch users error:", error);
+    res.status(500).json({ message: "Error fetching users" });
+  }
+});
 // GET route to fetch evaluations with user names
 router.get("/get-evaluation", async (req, res) => {
   try {
