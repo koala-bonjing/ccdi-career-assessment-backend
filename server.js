@@ -10,6 +10,7 @@ const assessmentRoutes = require("./routes/assessmentRoutes");
 const questionRoute = require("./routes/questionRoutes");
 const evaluationRoute = require("./routes/evaluationRoutes");
 const userRoutes = require("./routes/userRoutes");
+const userEvaluationRoutes = require("./routes/userEvaluationRoutes");
 
 const app = express();
 const PORT = process.env.PORT || 4000;
@@ -39,12 +40,6 @@ app.get("/", (req, res) => {
   res.status(200).json({
     status: "success",
     message: "Welcome to the CCDI Evaluation API",
-    endpoints: {
-      evaluations: "/api/evaluations",
-      saveEvaluation: "/api/save-evaluation",
-      getEvaluations: "/api/get-evaluation",
-      evaluateAssessment: "/api/evaluate-assessment",
-    },
     timestamp: new Date().toISOString(),
   });
 });
@@ -57,6 +52,7 @@ app.use("/api/evaluations", assessmentRoutes);
 app.use("/api/questions", questionRoute);
 app.use("/api/evaluations", evaluationRoute);
 app.use("/api/users", userRoutes);
+app.use("/api/user-evaluations", userEvaluationRoutes);
 
 // ✅ 404 Handler - MUST BE LAST (after all other routes)
 app.use((req, res) => {
