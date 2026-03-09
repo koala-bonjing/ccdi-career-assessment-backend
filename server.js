@@ -3,14 +3,12 @@ const cors = require("cors");
 const mongoose = require("mongoose");
 require("dotenv").config();
 
-const evalRoutes = require("./routes/evaluationRoutes");
+// Import routes - clear names
+const assessmentRoutes = require("./routes/evaluationRoutes"); // For taking assessments (contains /evaluate-assessment, /get-evaluations/:userId)
+const adminEvaluationRoutes = require("./routes/userEvaluationRoutes"); // For admin CRUD operations
 const questionRoutes = require("./routes/questionRoutes");
 const authRoutes = require("./routes/authRoutes");
-const assessmentRoutes = require("./routes/assessmentRoutes");
-const questionRoute = require("./routes/questionRoutes");
-const evaluationRoute = require("./routes/evaluationRoutes");
 const userRoutes = require("./routes/userRoutes");
-const userEvaluationRoutes = require("./routes/userEvaluationRoutes");
 
 const app = express();
 const PORT = process.env.PORT || 4000;
@@ -29,10 +27,7 @@ const corsOptions = {
   optionsSuccessStatus: 200,
 };
 
-// Apply CORS middleware ONCE
 app.use(cors(corsOptions));
-
-// Body parser middleware
 app.use(express.json());
 
 // Root route
@@ -44,31 +39,21 @@ app.get("/", (req, res) => {
   });
 });
 
-// ✅ API Routes - MUST COME BEFORE 404 HANDLER
-app.use("/api", evalRoutes);
-app.use("/api", questionRoutes);
+// ✅ API Routes - Each mounted ONCE with clear paths
 app.use("/api/auth", authRoutes);
-app.use("/api/evaluations", assessmentRoutes);
-app.use("/api/questions", questionRoute);
-app.use("/api/evaluations", evaluationRoute);
+app.use("/api/questions", questionRoutes);
+app.use("/api/assessments", assessmentRoutes); // Assessment taking routes (contains /evaluate-assessment, /get-evaluations/:userId)
+app.use("/api/admin/evaluations", adminEvaluationRoutes); // Admin CRUD operations
 app.use("/api/users", userRoutes);
-app.use("/api/user-evaluations", userEvaluationRoutes);
 
-// ✅ 404 Handler - MUST BE LAST (after all other routes)
+// ✅ 404 Handler
 app.use((req, res) => {
   res.status(404).json({
     success: false,
     message: `Route ${req.method} ${req.path} not found`,
-    availableRoutes: [
-      "GET /",
-      "POST /api/evaluate-assessment",
-      "POST /api/save-evaluation",
-      "GET /api/get-evaluations/:userId",
-    ],
   });
 });
 
-// Connect to MongoDB and start server
 mongoose
   .connect(process.env.MONGO_DB_URI)
   .then(() => {
