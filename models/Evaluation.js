@@ -7,46 +7,27 @@ const evaluationSchema = new mongoose.Schema(
       ref: "User",
       required: true,
     },
-    userName: {
-      type: String,
-      required: true,
-    },
-    userEmail: {
-      type: String,
-      required: true,
-    },
+    userName: { type: String, required: true },
+    userEmail: { type: String, required: true },
 
-    // AI Generated Results
-    evaluation: {
-      type: String,
-      required: true,
-    },
-    detailedEvaluation: {
-      type: String,
-      required: true,
-    },
-    recommendations: {
-      type: String,
-    },
-    recommendedCourse: {
-      type: String,
-      required: true,
-    },
+    // AI-generated narrative fields
+    evaluation: { type: String, required: true },
+    detailedEvaluation: { type: String, required: true },
+    recommendations: { type: String },
+    summary: { type: String },
+    recommendedCourse: { type: String, required: true },
 
-    // Scores
+    // Per-program confidence scores from AI (0-100, independent)
     percent: {
       BSCS: { type: Number, default: 0 },
       BSIT: { type: Number, default: 0 },
       BSIS: { type: Number, default: 0 },
       "BSET Electronics Technology": { type: Number, default: 0 },
       "BSET Electrical Technology": { type: Number, default: 0 },
-    },
-    summary: {
-      type: String,
-      required: false,
+      ACT: { type: Number, default: 0 }, // ← ADD THIS
     },
 
-    // Category scores
+    // Fit scores against the recommended program (0-100)
     categoryScores: {
       academic: { type: Number, default: 0 },
       technical: { type: Number, default: 0 },
@@ -54,7 +35,7 @@ const evaluationSchema = new mongoose.Schema(
       logistics: { type: Number, default: 0 },
     },
 
-    // Category explanations - FIXED: Only one definition
+    // Reasoning behind each category score
     categoryExplanations: {
       academicReason: { type: String, default: "" },
       technicalReason: { type: String, default: "" },
@@ -62,49 +43,20 @@ const evaluationSchema = new mongoose.Schema(
       logisticsReason: { type: String, default: "" },
     },
 
-    // ✅ Preparation recommendations - Updated to match route
-    preparationNeeded: {
-      type: [String],
-      default: [],
-    },
+    preparationNeeded: { type: [String], default: [] },
+    successRoadmap: { type: String, default: "" },
+    examAnalysis: { type: String, default: "" },
+    prerequisites: { type: String, default: "" },
+    weakness: { type: String, default: "" },
 
-    // ✅ New fields for better analysis
-    successRoadmap: {
-      type: String,
-      default: "",
-    },
+    // Raw foundational assessment score (0-100)
+    foundationalScore: { type: Number, default: 0 },
 
-    examAnalysis: {
-      type: String,
-      default: "",
-    },
-
-    prerequisites: {
-      type: String,
-      default: "",
-    },
-    weakness: {
-      type: String,
-      default: "",
-    },
-
-    // ✅ Foundational assessment data
-    foundationalScore: {
-      type: Number,
-      default: 0,
-    },
-
-    submissionDate: {
-      type: Date,
-      default: Date.now,
-    },
+    submissionDate: { type: Date, default: Date.now },
   },
-  {
-    timestamps: true,
-  },
+  { timestamps: true }
 );
 
-// Add index for faster queries
 evaluationSchema.index({ userId: 1, submissionDate: -1 });
 
 const Evaluation = mongoose.model("Evaluation", evaluationSchema);
