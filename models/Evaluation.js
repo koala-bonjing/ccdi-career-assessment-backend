@@ -24,7 +24,9 @@ const evaluationSchema = new mongoose.Schema(
       BSIS: { type: Number, default: 0 },
       "BSET Electronics Technology": { type: Number, default: 0 },
       "BSET Electrical Technology": { type: Number, default: 0 },
-      ACT: { type: Number, default: 0 }, // ← ADD THIS
+      "ACT - Multimedia & Animation": { type: Number, default: 0 },
+      "ACT - Programming": { type: Number, default: 0 },
+      "ACT - Networking": { type: Number, default: 0 },
     },
 
     // Fit scores against the recommended program (0-100)

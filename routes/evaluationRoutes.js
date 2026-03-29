@@ -1,6 +1,5 @@
 const express = require("express");
 const router = express.Router();
-const mongoose = require("mongoose");
 require("dotenv").config();
 const { GoogleGenerativeAI } = require("@google/generative-ai");
 const Evaluation = require("../models/Evaluation");
@@ -50,21 +49,21 @@ Max Points: ${q.weight}`
   const prompt = `You are grading ${subjectiveQuestions.length} open-ended assessment questions.
 
 For each question, evaluate the student's answer and award points based on understanding:
-- Full points if answer demonstrates clear understanding of the concept
-- 75% if answer is mostly correct with minor gaps
-- 50% if answer shows partial understanding
-- 25% if answer shows minimal understanding or effort
-- 0% if answer is wrong, nonsensical, or shows no understanding
+- Full points: clear understanding of the concept
+- 75%: mostly correct with minor gaps
+- 50%: partial understanding
+- 25%: minimal understanding or effort
+- 0%: wrong, nonsensical, or no understanding
 
 ${questionsFormatted}
 
-Respond ONLY with valid JSON array (one object per question, in order):
+Respond ONLY with a valid JSON array (one object per question, in order):
 [
   {
     "questionIndex": 0,
-    "pointsAwarded": number (0 to max points),
-    "percentageAwarded": number (0 to 100),
-    "reasoning": "Brief explanation (1-2 sentences)"
+    "pointsAwarded": number,
+    "percentageAwarded": number,
+    "reasoning": "1-2 sentence explanation"
   }
 ]`;
 
@@ -94,9 +93,14 @@ async function calculateFoundationalScore(studentAnswers) {
 
   if (answerKey.length === 0) {
     return {
-      score: 0, earnedPoints: 0, totalPossible: 0,
-      correctCount: 0, totalQuestions: 0,
-      results: [], wrongAnswers: [], subjectiveGradingDetails: [],
+      score: 0,
+      earnedPoints: 0,
+      totalPossible: 0,
+      correctCount: 0,
+      totalQuestions: 0,
+      results: [],
+      wrongAnswers: [],
+      subjectiveGradingDetails: [],
     };
   }
 
@@ -190,7 +194,8 @@ async function calculateFoundationalScore(studentAnswers) {
       questionId: q.id,
       questionText: q.text,
       studentAnswer: studentAnswer || "Not Answered",
-      correctAnswer: q.questionType === "self_assessment" ? "[Self-Assessment]" : q.correctAnswer,
+      correctAnswer:
+        q.questionType === "self_assessment" ? "[Self-Assessment]" : q.correctAnswer,
       isCorrect,
       weight: q.weight,
       earnedPoints,
@@ -269,7 +274,7 @@ async function calculateFoundationalScore(studentAnswers) {
   };
 }
 
-// Derive per-subcategory readiness scores (0–5) from foundational results
+// Derive per-subcategory readiness scores (0-5) from foundational results
 async function analyzePrerequisites(foundationalDetails) {
   if (!foundationalDetails) return null;
 
@@ -382,7 +387,10 @@ router.post("/evaluate-assessment", async (req, res) => {
     let weaknesses = [];
     let foundationalDetails = null;
 
-    if (answers.foundationalAssessment && Object.keys(answers.foundationalAssessment).length > 0) {
+    if (
+      answers.foundationalAssessment &&
+      Object.keys(answers.foundationalAssessment).length > 0
+    ) {
       foundationalDetails = await calculateFoundationalScore(answers.foundationalAssessment);
       prereqAnalysis = await analyzePrerequisites(foundationalDetails);
       foundationalScore = foundationalDetails.score;
@@ -414,7 +422,9 @@ AVAILABLE PROGRAMS:
 3. BSIS (Information Systems) — Business and technology bridge: data analysis, systems analysis, IT project management. Careers: business analyst, IT consultant.
 4. BSET Electronics Technology — Electronic systems, circuits, microcontrollers, robotics, automation, embedded systems. Careers: electronics technician, design engineer.
 5. BSET Electrical Technology — Power systems, motors, transformers, industrial control, PLC programming, electrical installation. Careers: electrical technician, industrial engineer.
-6. ACT (Associate in Computer Technology) — 2-year program covering multimedia & animation, basic programming, and networking fundamentals. Careers: graphic designer, web developer, IT support, or a bridge to a 4-year degree.
+6. ACT - Multimedia & Animation — 2-year track focusing on digital graphics, 2D/3D animation, video editing, and visual content creation. Careers: graphic designer, animator, video editor, content creator.
+7. ACT - Programming — 2-year track focusing on web development, basic software development, and application building. Careers: junior web developer, junior programmer, freelance developer.
+8. ACT - Networking — 2-year track focusing on network setup, maintenance, IT support, and basic cybersecurity. Careers: IT support technician, network technician, helpdesk specialist.
 
 STUDENT PROFILE:
 - Name: ${fullName || "Student"}
@@ -427,12 +437,12 @@ ${formatted}
 EVALUATION CRITERIA:
 Analyze responses across:
 - Academic Aptitude: Math skills, theoretical vs. practical preference, learning style
-- Technical Interests: Software vs. hardware, systems vs. applications, business vs. pure tech
-- Career Goals: Desired work environment, job type, industry preferences
+- Technical Interests: Software vs. hardware, systems vs. applications, creative vs. analytical
+- Career Goals: Desired work environment, job type, industry preferences, timeline (2-year vs 4-year)
 - Logistics & Resources: Financial capacity, time availability, equipment access, physical requirements
 
 RESPONSE REQUIREMENTS:
-1. recommendedCourse: EXACTLY one of: "BSCS", "BSIT", "BSIS", "BSET Electronics Technology", "BSET Electrical Technology", "ACT"
+1. recommendedCourse: EXACTLY one of: "BSCS", "BSIT", "BSIS", "BSET Electronics Technology", "BSET Electrical Technology", "ACT - Multimedia & Animation", "ACT - Programming", "ACT - Networking"
 2. summary: 2-3 sentences on the student's strongest aptitudes and interests
 3. result: Primary recommendation with justification (3-4 sentences)
 4. detailedEvaluation: Comprehensive analysis covering all aspects (4-6 sentences)
@@ -461,6 +471,8 @@ RESPONSE REQUIREMENTS:
 
 IMPORTANT GUIDELINES:
 - Base recommendation on assessment data, not initial preference
+- For ACT tracks: recommend the specific track that best matches the student's creative, technical, or infrastructure interests
+- Students preferring 2-year programs, early employment, or who show creative/practical over theoretical aptitude are strong ACT candidates
 - Be specific and personalized — reference actual answers in explanations
 - Keep tone positive and actionable
 
@@ -468,6 +480,7 @@ CRITICAL RULES FOR PERCENTAGES:
 - Extreme alignment with one program → top score MUST be 85-95
 - Never give >60% to more than two programs
 - Programs with no relevant skills/interests → ≤15
+- The three ACT tracks are mutually exclusive — only the best-fit ACT track should score high; the other two should be ≤20
 
 Respond ONLY with valid JSON (no markdown, no explanation):
 {
@@ -475,14 +488,16 @@ Respond ONLY with valid JSON (no markdown, no explanation):
   "result": "string",
   "detailedEvaluation": "string",
   "recommendations": "string",
-  "recommendedCourse": "BSCS|BSIT|BSIS|BSET Electronics Technology|BSET Electrical Technology|ACT",
+  "recommendedCourse": "BSCS|BSIT|BSIS|BSET Electronics Technology|BSET Electrical Technology|ACT - Multimedia & Animation|ACT - Programming|ACT - Networking",
   "percent": {
     "BSCS": number,
     "BSIT": number,
     "BSIS": number,
     "BSET Electronics Technology": number,
     "BSET Electrical Technology": number,
-    "ACT": number
+    "ACT - Multimedia & Animation": number,
+    "ACT - Programming": number,
+    "ACT - Networking": number
   },
   "categoryScores": {
     "academic": number,
@@ -502,7 +517,7 @@ Respond ONLY with valid JSON (no markdown, no explanation):
 }`;
 
     const model = genAI.getGenerativeModel({
-      model: "gemini-3-flash-preview",
+      model: "gemini-2.5-flash-preview-04-17",
       generationConfig: { responseMimeType: "application/json" },
     });
 
@@ -584,4 +599,4 @@ router.get("/get-evaluations/:userId", async (req, res) => {
   }
 });
 
-module.exports = router;
+module.exports = router; 
