@@ -44,12 +44,15 @@ const questionSchema = new mongoose.Schema(
     program: {
       type: String,
       enum: [
-        "ALL", // ✅ ADD THIS for foundational questions
+        "ALL",
         "BSCS",
         "BSIT",
         "BSIS",
         "BSET Electronics Technology",
         "BSET Electrical Technology",
+        "ACT - Multimedia & Animation",
+        "ACT - Programming",
+        "ACT - Networking",
       ],
       required: true,
     },
