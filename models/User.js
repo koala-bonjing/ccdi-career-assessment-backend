@@ -30,6 +30,9 @@ const userSchema = new mongoose.Schema(
         "BSIS",
         "BSET Electronics Technology",
         "BSET Electrical Technology",
+        "ACT - Multimedia & Animation",
+        "ACT - Programming",
+        "ACT - Networking",
       ],
       default: "Undecided",
     },
@@ -63,7 +66,7 @@ const userSchema = new mongoose.Schema(
   },
   {
     timestamps: true,
-  }
+  },
 );
 
 // Hash password before saving
@@ -76,7 +79,7 @@ userSchema.pre("save", async function (next) {
 // Compare password method
 userSchema.methods.correctPassword = async function (
   candidatePassword,
-  userPassword
+  userPassword,
 ) {
   return await bcrypt.compare(candidatePassword, userPassword);
 };
