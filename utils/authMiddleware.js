@@ -4,6 +4,7 @@ const User = require("../models/User");
 const JWT_SECRET = process.env.JWT_SECRET || "fallback_secret_for_development";
 
 const authMiddleware = async (req, res, next) => {
+  console.log("AUTH HEADER:", req.headers.authorization);
   try {
     const authHeader = req.headers.authorization;
 
