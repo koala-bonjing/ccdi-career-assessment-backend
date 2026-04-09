@@ -2,9 +2,10 @@ const express = require("express");
 const router = express.Router();
 const User = require("../models/User");
 const Evaluation = require("../models/Evaluation");
+const { authMiddleware, requireAdmin } = require("../utils/authMiddleware");
 
 // GET all users (admin only)
-router.get("/", async (req, res) => {
+router.get("/", authMiddleware, requireAdmin, async (req, res) => {
   try {
     // Optional: Add admin check here
     // if (!req.user?.isAdmin) return res.status(403).json({ message: "Admin access required" });
@@ -21,7 +22,7 @@ router.get("/", async (req, res) => {
 });
 
 // GET route to fetch evaluations with user names
-router.get("/get-evaluation", async (req, res) => {
+router.get("/get-evaluation", authMiddleware, async (req, res) => {
   try {
     const evaluations = await Evaluation.find().populate("userId", "name");
     res.status(200).json({ success: true, evaluations });
@@ -31,7 +32,7 @@ router.get("/get-evaluation", async (req, res) => {
   }
 });
 
-router.get("/get-evaluations/:userId", async (req, res) => {
+router.get("/get-evaluations/:userId", authMiddleware, async (req, res) => {
   try {
     const { userId } = req.params;
 
@@ -52,7 +53,7 @@ router.get("/get-evaluations/:userId", async (req, res) => {
 // ─────────────────────────────────────────────────────────────
 // ✏️ PUT /api/users/:id - Update user name and email
 // ─────────────────────────────────────────────────────────────
-router.put("/:id", async (req, res) => {
+router.put("/:id", authMiddleware, async (req, res) => {
   try {
     const { id } = req.params;
     const { name, email } = req.body;
@@ -140,7 +141,7 @@ router.put("/:id", async (req, res) => {
 // ─────────────────────────────────────────────────────────────
 // DELETE /api/users/:id - Delete user
 // ─────────────────────────────────────────────────────────────
-router.delete("/:id", async (req, res) => {
+router.delete("/:id", authMiddleware, async (req, res) => {
   try {
     const { id } = req.params;
 

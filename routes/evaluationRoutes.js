@@ -4,6 +4,7 @@ require("dotenv").config();
 const { GoogleGenerativeAI } = require("@google/generative-ai");
 const Evaluation = require("../models/Evaluation");
 const Question = require("../models/Question");
+const { authMiddleware } = require("../utils/authMiddleware");
 
 const genAI = new GoogleGenerativeAI(process.env.VITE_GEMINI_API_KEY);
 
@@ -370,7 +371,8 @@ function formatAnswers(flat) {
 }
 
 // Main evaluation endpoint — grades assessment, runs AI analysis, persists result
-router.post("/evaluate-assessment", async (req, res) => {
+// Requires JWT authentication
+router.post("/evaluate-assessment", authMiddleware, async (req, res) => {
   try {
     const { userId, fullName, email, preferredCourse, answers, programScores } = req.body;
 
@@ -574,7 +576,7 @@ Respond ONLY with valid JSON (no markdown, no explanation):
 });
 
 // Save a pre-built evaluation payload directly
-router.post("/save-evaluation", async (req, res) => {
+router.post("/save-evaluation", authMiddleware, async (req, res) => {
   try {
     const { userId, recommendedCourse } = req.body;
     if (!userId || !recommendedCourse) return res.status(400).json({ success: false });
@@ -588,7 +590,7 @@ router.post("/save-evaluation", async (req, res) => {
 });
 
 // Retrieve all evaluations for a given user, newest first
-router.get("/get-evaluations/:userId", async (req, res) => {
+router.get("/get-evaluations/:userId", authMiddleware, async (req, res) => {
   try {
     const evaluations = await Evaluation.find({ userId: req.params.userId }).sort({
       submissionDate: -1,

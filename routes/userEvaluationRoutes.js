@@ -2,14 +2,12 @@ const express = require("express");
 const router = express.Router();
 const Evaluation = require("../models/Evaluation");
 const User = require("../models/User");
-
-// Optional: Admin/auth middleware (uncomment & configure if using auth)
-// const { requireAuth, requireAdmin } = require("../middleware/auth");
+const { authMiddleware, requireAdmin } = require("../utils/authMiddleware");
 
 // ─────────────────────────────────────────────────────────────
 // 📊 GET /api/evaluations - List all evaluations (Admin)
 // ─────────────────────────────────────────────────────────────
-router.get("/", async (req, res) => {
+router.get("/", authMiddleware, requireAdmin, async (req, res) => {
   try {
     // Optional admin check
     // if (!req.user?.isAdmin) return res.status(403).json({ message: "Admin access required" });
@@ -67,7 +65,7 @@ router.get("/", async (req, res) => {
 // ─────────────────────────────────────────────────────────────
 // 🔍 GET /api/evaluations/:id - Get single evaluation by ID
 // ─────────────────────────────────────────────────────────────
-router.get("/:id", async (req, res) => {
+router.get("/:id", authMiddleware, async (req, res) => {
   try {
     const { id } = req.params;
 
@@ -98,7 +96,7 @@ router.get("/:id", async (req, res) => {
 // ─────────────────────────────────────────────────────────────
 // 👤 GET /api/evaluations/user/:userId - Get evaluations by user
 // ─────────────────────────────────────────────────────────────
-router.get("/user/:userId", async (req, res) => {
+router.get("/user/:userId", authMiddleware, async (req, res) => {
   try {
     const { userId } = req.params;
 
@@ -124,7 +122,7 @@ router.get("/user/:userId", async (req, res) => {
 // ─────────────────────────────────────────────────────────────
 // ➕ POST /api/evaluations - Create new evaluation
 // ─────────────────────────────────────────────────────────────
-router.post("/", async (req, res) => {
+router.post("/", authMiddleware, async (req, res) => {
   try {
     const {
       userId,
@@ -241,7 +239,7 @@ router.post("/", async (req, res) => {
 // ─────────────────────────────────────────────────────────────
 // ✏️ PUT /api/evaluations/:id - Update evaluation
 // ─────────────────────────────────────────────────────────────
-router.put("/:id", async (req, res) => {
+router.put("/:id", authMiddleware, async (req, res) => {
   try {
     const { id } = req.params;
     const updateData = req.body;
@@ -308,7 +306,7 @@ router.put("/:id", async (req, res) => {
 // ─────────────────────────────────────────────────────────────
 // 🗑️ DELETE /api/evaluations/:id - Delete evaluation
 // ─────────────────────────────────────────────────────────────
-router.delete("/:id", async (req, res) => {
+router.delete("/:id", authMiddleware, async (req, res) => {
   try {
     const { id } = req.params;
 
@@ -340,7 +338,7 @@ router.delete("/:id", async (req, res) => {
 // ─────────────────────────────────────────────────────────────
 // 📈 GET /api/evaluations/stats - Analytics (Admin)
 // ─────────────────────────────────────────────────────────────
-router.get("/stats", async (req, res) => {
+router.get("/stats", authMiddleware, async (req, res) => {
   try {
     const [total, byCourse, avgScores, recentCount] = await Promise.all([
       Evaluation.countDocuments(),

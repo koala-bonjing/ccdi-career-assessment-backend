@@ -4,6 +4,7 @@ const crypto = require("crypto");
 const router = express.Router();
 const User = require("../models/User");
 const { sendVerificationCode, sendPasswordResetEmail } = require("../utils/emailServices");
+const { generateToken } = require("../utils/authMiddleware");
 
 // Generate random 6-digit code
 const generateVerificationCode = () => {
@@ -155,6 +156,7 @@ router.post("/signup", async (req, res) => {
     }
 
     res.status(201).json({
+      success: true,
       message: "📧 Verification code sent to your email. Please check your inbox.",
       user: {
         id: newUser._id,
@@ -214,8 +216,13 @@ router.post("/verify-email", async (req, res) => {
     user.verificationCodeExpires = undefined;
     await user.save();
 
+    // Generate JWT token for immediate login
+    const token = generateToken(user._id, user.email);
+
     res.json({
+      success: true,
       message: "✅ Email verified successfully! Welcome to CCDI Sorsogon!",
+      token,
       user: {
         id: user._id,
         fullName: user.fullName,
@@ -331,12 +338,18 @@ router.post("/login", async (req, res) => {
     );
     if (!isPasswordCorrect) {
       return res.status(400).json({
+        success: false,
         message: "Invalid email or password",
       });
     }
 
+    // Generate JWT token
+    const token = generateToken(user._id, user.email);
+
     res.json({
+      success: true,
       message: "✅ Login successful!",
+      token,
       user: {
         id: user._id,
         fullName: user.fullName,
