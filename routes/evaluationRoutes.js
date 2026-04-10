@@ -21,7 +21,9 @@ async function getFoundationalAnswerKey() {
       text: q.questionText,
       questionType: q.questionType,
       correctAnswer: q.correctAnswer || "",
-      scoringRubric: q.scoringRubric ? Object.fromEntries(q.scoringRubric) : null,
+      scoringRubric: q.scoringRubric
+        ? Object.fromEntries(q.scoringRubric)
+        : null,
       subCategory: q.subCategory || "general",
       weight: q.weight || 1,
       options: q.options || [],
@@ -43,7 +45,7 @@ QUESTION ${idx + 1}:
 Question Text: ${q.questionText}
 Expected Answer: ${q.correctAnswer}
 Student's Answer: ${q.studentAnswer}
-Max Points: ${q.weight}`
+Max Points: ${q.weight}`,
     )
     .join("\n---\n");
 
@@ -168,7 +170,8 @@ async function calculateFoundationalScore(studentAnswers) {
         }
       } else {
         earnedPoints = q.weight * 0.5;
-        gradingReasoning = "Self-assessment: Partial credit (no rubric defined)";
+        gradingReasoning =
+          "Self-assessment: Partial credit (no rubric defined)";
       }
 
       if (isCorrect) correctCount++;
@@ -196,7 +199,9 @@ async function calculateFoundationalScore(studentAnswers) {
       questionText: q.text,
       studentAnswer: studentAnswer || "Not Answered",
       correctAnswer:
-        q.questionType === "self_assessment" ? "[Self-Assessment]" : q.correctAnswer,
+        q.questionType === "self_assessment"
+          ? "[Self-Assessment]"
+          : q.correctAnswer,
       isCorrect,
       weight: q.weight,
       earnedPoints,
@@ -211,7 +216,9 @@ async function calculateFoundationalScore(studentAnswers) {
   let subjectiveGradingDetails = [];
 
   if (subjectiveQuestionsToGrade.length > 0) {
-    const gradingResults = await gradeAllSubjectiveAnswers(subjectiveQuestionsToGrade);
+    const gradingResults = await gradeAllSubjectiveAnswers(
+      subjectiveQuestionsToGrade,
+    );
 
     gradingResults.forEach((grading) => {
       const q = subjectiveQuestionsToGrade[grading.questionIndex];
@@ -288,10 +295,17 @@ async function analyzePrerequisites(foundationalDetails) {
 
     const catQuestions = results.filter((r) => targets.includes(r.subCategory));
 
-    if (catQuestions.length === 0) return Math.round(foundationalDetails.score / 20);
+    if (catQuestions.length === 0)
+      return Math.round(foundationalDetails.score / 20);
 
-    const totalPossibleWeight = catQuestions.reduce((sum, q) => sum + (q.weight || 1), 0);
-    const totalEarnedWeight = catQuestions.reduce((sum, q) => sum + (q.earnedPoints || 0), 0);
+    const totalPossibleWeight = catQuestions.reduce(
+      (sum, q) => sum + (q.weight || 1),
+      0,
+    );
+    const totalEarnedWeight = catQuestions.reduce(
+      (sum, q) => sum + (q.earnedPoints || 0),
+      0,
+    );
 
     return Math.round((totalEarnedWeight / totalPossibleWeight) * 5);
   };
@@ -305,7 +319,9 @@ async function analyzePrerequisites(foundationalDetails) {
   const recommendations = [];
 
   if (prereqScore < 3) {
-    warnings.push("Basic skills (math, English, computer literacy) need reinforcement");
+    warnings.push(
+      "Basic skills (math, English, computer literacy) need reinforcement",
+    );
     recommendations.push("Practice basic math, English, and computer skills");
   }
   if (studyScore < 3) {
@@ -363,7 +379,8 @@ function formatAnswers(flat) {
   return Object.entries(flat)
     .map(([question, value]) => {
       if (typeof value === "number") return `- ${question}: ${value}/5`;
-      if (typeof value === "boolean") return value ? `- ${question}: Yes` : null;
+      if (typeof value === "boolean")
+        return value ? `- ${question}: Yes` : null;
       return `- ${question}: ${value}`;
     })
     .filter(Boolean)
@@ -374,10 +391,15 @@ function formatAnswers(flat) {
 // Requires JWT authentication
 router.post("/evaluate-assessment", authMiddleware, async (req, res) => {
   try {
-    const { userId, fullName, email, preferredCourse, answers, programScores } = req.body;
+    const { userId, fullName, email, preferredCourse, answers, programScores } =
+      req.body;
 
     if (!userId || !answers) {
       return res.status(400).json({ error: "Missing required fields" });
+    }
+
+    if (req.user.userId.toString() !== req.params.userId) {
+      return res.status(403).json({ success: false, message: "Unauthorized." });
     }
 
     const flatAnswers = flattenAnswers(answers);
@@ -393,7 +415,9 @@ router.post("/evaluate-assessment", authMiddleware, async (req, res) => {
       answers.foundationalAssessment &&
       Object.keys(answers.foundationalAssessment).length > 0
     ) {
-      foundationalDetails = await calculateFoundationalScore(answers.foundationalAssessment);
+      foundationalDetails = await calculateFoundationalScore(
+        answers.foundationalAssessment,
+      );
       prereqAnalysis = await analyzePrerequisites(foundationalDetails);
       foundationalScore = foundationalDetails.score;
       weaknesses = foundationalDetails.wrongAnswers;
@@ -579,7 +603,12 @@ Respond ONLY with valid JSON (no markdown, no explanation):
 router.post("/save-evaluation", authMiddleware, async (req, res) => {
   try {
     const { userId, recommendedCourse } = req.body;
-    if (!userId || !recommendedCourse) return res.status(400).json({ success: false });
+    if (!userId || !recommendedCourse)
+      return res.status(400).json({ success: false });
+
+    if (req.user.userId.toString() !== userId) {
+      return res.status(403).json({ success: false, message: "Unauthorized." });
+    }
 
     const evaluationDoc = new Evaluation(req.body);
     await evaluationDoc.save();
@@ -592,13 +621,17 @@ router.post("/save-evaluation", authMiddleware, async (req, res) => {
 // Retrieve all evaluations for a given user, newest first
 router.get("/get-evaluations/:userId", authMiddleware, async (req, res) => {
   try {
-    const evaluations = await Evaluation.find({ userId: req.params.userId }).sort({
+    const evaluations = await Evaluation.find({
+      userId: req.params.userId,
+    }).sort({
       submissionDate: -1,
     });
-    res.status(200).json({ success: true, count: evaluations.length, data: evaluations });
+    res
+      .status(200)
+      .json({ success: true, count: evaluations.length, data: evaluations });
   } catch (error) {
     res.status(500).json({ success: false, error: error.message });
   }
 });
 
-module.exports = router; 
+module.exports = router;
