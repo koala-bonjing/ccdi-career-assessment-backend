@@ -55,11 +55,14 @@ const evaluationSchema = new mongoose.Schema(
     foundationalScore: { type: Number, default: 0 },
 
     answers: {
-      foundationalAssessment: { type: Map, of: String, default: {} },
-      academicAptitude: { type: Map, of: String, default: {} },
-      technicalSkills: { type: Map, of: String, default: {} },
-      careerInterest: { type: Map, of: String, default: {} },
-      learningWorkStyle: { type: Map, of: String, default: {} },
+      foundationalAssessment: {
+        type: mongoose.Schema.Types.Mixed,
+        default: {},
+      },
+      academicAptitude: { type: mongoose.Schema.Types.Mixed, default: {} },
+      technicalSkills: { type: mongoose.Schema.Types.Mixed, default: {} },
+      careerInterest: { type: mongoose.Schema.Types.Mixed, default: {} },
+      learningWorkStyle: { type: mongoose.Schema.Types.Mixed, default: {} },
     },
 
     submissionDate: { type: Date, default: Date.now },

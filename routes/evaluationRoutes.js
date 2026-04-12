@@ -550,6 +550,17 @@ Respond ONLY with valid JSON (no markdown, no explanation):
     const aiResponse = await model.generateContent(prompt);
     const parsed = JSON.parse(aiResponse.response.text());
 
+    const answersForDb = {
+      foundationalAssessment: answers.foundationalAssessment
+        ? new Map(Object.entries(answers.foundationalAssessment))
+        : new Map(),
+      academicAptitude: new Map(Object.entries(answers.academicAptitude || {})),
+      technicalSkills: new Map(Object.entries(answers.technicalSkills || {})),
+      careerInterest: new Map(Object.entries(answers.careerInterest || {})),
+      learningWorkStyle: new Map(
+        Object.entries(answers.learningWorkStyle || {}),
+      ),
+    };
     const evaluationDoc = new Evaluation({
       userId,
       userName: fullName,
@@ -566,7 +577,7 @@ Respond ONLY with valid JSON (no markdown, no explanation):
       successRoadmap: parsed.successRoadmap,
       preparationNeeded: parsed.preparationNeeded,
       foundationalScore,
-      answers,
+      answers: answersForDb,
     });
 
     await evaluationDoc.save();
