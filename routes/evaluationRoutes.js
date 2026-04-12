@@ -566,6 +566,7 @@ Respond ONLY with valid JSON (no markdown, no explanation):
       successRoadmap: parsed.successRoadmap,
       preparationNeeded: parsed.preparationNeeded,
       foundationalScore,
+      answers,
     });
 
     await evaluationDoc.save();

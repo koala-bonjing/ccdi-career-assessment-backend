@@ -54,9 +54,17 @@ const evaluationSchema = new mongoose.Schema(
     // Raw foundational assessment score (0-100)
     foundationalScore: { type: Number, default: 0 },
 
+    answers: {
+      foundationalAssessment: { type: Map, of: String, default: {} },
+      academicAptitude: { type: Map, of: String, default: {} },
+      technicalSkills: { type: Map, of: String, default: {} },
+      careerInterest: { type: Map, of: String, default: {} },
+      learningWorkStyle: { type: Map, of: String, default: {} },
+    },
+
     submissionDate: { type: Date, default: Date.now },
   },
-  { timestamps: true }
+  { timestamps: true },
 );
 
 evaluationSchema.index({ userId: 1, submissionDate: -1 });
