@@ -398,7 +398,7 @@ router.post("/evaluate-assessment", authMiddleware, async (req, res) => {
       return res.status(400).json({ error: "Missing required fields" });
     }
 
-    if (req.user.userId.toString() !== req.params.userId) {
+    if (req.user.userId.toString() !== userId.toString()) {
       return res.status(403).json({ success: false, message: "Unauthorized." });
     }
 
