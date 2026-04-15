@@ -23,10 +23,10 @@ router.post('/check-email', async (req, res) => {
       });
     }
 
-    // Query your database to check if email exists
+    // Only flag as taken if the account is fully verified
     const existingUser = await User.findOne({ email: email.toLowerCase() });
     
-    if (existingUser) {
+    if (existingUser && existingUser.isVerified) {
       return res.status(200).json({ 
         exists: true, 
         message: 'Email is already registered' 
@@ -62,13 +62,12 @@ router.post('/check-name', async (req, res) => {
     // Normalize the name (trim and convert to lowercase for comparison)
     const normalizedName = fullName.trim().toLowerCase();
     
-    // Query your database to check if name exists
-    // Using case-insensitive search
+    // Only flag as taken if the account is fully verified
     const existingUser = await User.findOne({ 
       fullName: { $regex: new RegExp(`^${normalizedName}$`, 'i') }
     });
     
-    if (existingUser) {
+    if (existingUser && existingUser.isVerified) {
       return res.status(200).json({ 
         exists: true, 
         message: 'This name is already registered' 
@@ -106,21 +105,48 @@ router.post("/signup", async (req, res) => {
         message: 'You must agree to the Terms and Conditions' 
       });
     }
+
+    const normalizedEmail = email.toLowerCase();
+    const normalizedName = fullName.trim().toLowerCase();
     
     // Check if email already exists
-    const existingEmail = await User.findOne({ email: email.toLowerCase() });
+    const existingEmail = await User.findOne({ email: normalizedEmail });
     if (existingEmail) {
-      return res.status(400).json({ 
-        message: 'This email is already registered. Please use a different email or sign in.' 
+      // If account is fully verified, block re-registration
+      if (existingEmail.isVerified) {
+        return res.status(400).json({ 
+          message: 'This email is already registered. Please use a different email or sign in.' 
+        });
+      }
+
+      // Account exists but is unverified (user navigated away before verifying)
+      // Refresh their verification code and re-send the email
+      const verificationCode = generateVerificationCode();
+      existingEmail.verificationCode = verificationCode;
+      existingEmail.verificationCodeExpires = new Date(Date.now() + 10 * 60 * 1000);
+      // Update password in case the user typed a different one this time
+      existingEmail.password = password;
+      existingEmail.preferredCourse = preferredCourse || existingEmail.preferredCourse;
+      await existingEmail.save();
+
+      const emailSent = await sendVerificationCode(normalizedEmail, existingEmail.fullName, verificationCode);
+      if (!emailSent) {
+        return res.status(500).json({ message: "Failed to send verification email. Please try again." });
+      }
+
+      return res.status(200).json({
+        success: true,
+        pendingVerification: true,
+        message: "📧 A new verification code has been sent to your email. Please check your inbox.",
+        user: { id: existingEmail._id, fullName: existingEmail.fullName, email: existingEmail.email },
       });
     }
     
-    // Check if name already exists
-    const normalizedName = fullName.trim().toLowerCase();
+    // Check if name already exists (only block if verified)
     const existingName = await User.findOne({ 
       fullName: { $regex: new RegExp(`^${normalizedName}$`, 'i') }
     });
-    if (existingName) {
+    if (existingName && existingName.isVerified) {
       return res.status(400).json({ 
         message: 'This name is already registered. Please use your full legal name or a variation.' 
       });
@@ -133,7 +159,7 @@ router.post("/signup", async (req, res) => {
     // Create new user
     const newUser = await User.create({
       fullName: fullName.trim(),
-      email: email.toLowerCase(),
+      email: normalizedEmail,
       password,
       preferredCourse: preferredCourse || "Undecided",
       verificationCode,
@@ -142,14 +168,11 @@ router.post("/signup", async (req, res) => {
     });
 
     // Send verification email
-    const emailSent = await sendVerificationCode(
-      email,
-      fullName,
-      verificationCode
-    );
+    const emailSent = await sendVerificationCode(normalizedEmail, fullName, verificationCode);
 
     if (!emailSent) {
-      // If email fails, you might want to delete the user or handle it differently
+      // Clean up the created user if email sending fails
+      await User.findByIdAndDelete(newUser._id);
       return res.status(500).json({
         message: "Failed to send verification email. Please try again.",
       });
