@@ -1,3 +1,4 @@
+// routes/evaluationRoutes.js
 const express = require("express");
 const router = express.Router();
 require("dotenv").config();
@@ -6,9 +7,58 @@ const Evaluation = require("../models/Evaluation");
 const Question = require("../models/Question");
 const { authMiddleware } = require("../utils/authMiddleware");
 
-const genAI = new GoogleGenerativeAI(process.env.VITE_GEMINI_API_KEY);
+// ─── API Key Rotator ──────────────────────────────────────────────────────────
+// Rotates through multiple Gemini API keys every `requestsPerKey` calls.
+// Lives at module scope so the counter persists across all requests.
+class ApiKeyRotator {
+  constructor(apiKeys, requestsPerKey = 3) {
+    this.apiKeys = apiKeys.filter(Boolean); // drop undefined keys
+    this.requestsPerKey = requestsPerKey;
+    this.requestCount = 0;
 
-// Fetch active foundational questions sorted by order
+    if (this.apiKeys.length === 0) {
+      throw new Error("No valid Gemini API keys provided in environment.");
+    }
+  }
+
+  getCurrentKey() {
+    const keyIndex =
+      Math.floor(this.requestCount / this.requestsPerKey) %
+      this.apiKeys.length;
+    return this.apiKeys[keyIndex];
+  }
+
+  next() {
+    const key = this.getCurrentKey();
+    this.requestCount++;
+    return key;
+  }
+}
+
+const rotator = new ApiKeyRotator(
+  [
+    process.env.GEMINI_API_KEY_1,
+    process.env.GEMINI_API_KEY_2,
+    process.env.GEMINI_API_KEY_3,
+    process.env.GEMINI_API_KEY_4,
+    process.env.GEMINI_API_KEY_5, 
+  ],
+  3 // rotate every 3 requests
+);
+
+// ─── Gemini Client Factory ────────────────────────────────────────────────────
+// Gemini bakes the API key into GoogleGenerativeAI() at construction time,
+// so we must build a fresh client each time we want a different key.
+function createGeminiModel(modelName = "gemini-3-flash-preview", useJson = true) {
+  const apiKey = rotator.next();
+  const genAI = new GoogleGenerativeAI(apiKey);
+  return genAI.getGenerativeModel({
+    model: modelName,
+    generationConfig: useJson ? { responseMimeType: "application/json" } : {},
+  });
+}
+
+// ─── Fetch Active Foundational Questions ─────────────────────────────────────
 async function getFoundationalAnswerKey() {
   try {
     const questions = await Question.find({
@@ -34,7 +84,7 @@ async function getFoundationalAnswerKey() {
   }
 }
 
-// Batch-grade all open-ended questions in a single Gemini API call
+// ─── Batch-Grade All Open-Ended Questions via Gemini ─────────────────────────
 async function gradeAllSubjectiveAnswers(subjectiveQuestions) {
   if (subjectiveQuestions.length === 0) return [];
 
@@ -45,7 +95,7 @@ QUESTION ${idx + 1}:
 Question Text: ${q.questionText}
 Expected Answer: ${q.correctAnswer}
 Student's Answer: ${q.studentAnswer}
-Max Points: ${q.weight}`,
+Max Points: ${q.weight}`
     )
     .join("\n---\n");
 
@@ -71,11 +121,7 @@ Respond ONLY with a valid JSON array (one object per question, in order):
 ]`;
 
   try {
-    const model = genAI.getGenerativeModel({
-      model: "gemini-2.5-flash-preview-04-17",
-      generationConfig: { responseMimeType: "application/json" },
-    });
-
+    const model = createGeminiModel();
     const aiResponse = await model.generateContent(prompt);
     return JSON.parse(aiResponse.response.text());
   } catch (error) {
@@ -85,12 +131,12 @@ Respond ONLY with a valid JSON array (one object per question, in order):
       questionIndex: idx,
       pointsAwarded: subjectiveQuestions[idx].weight * 0.5,
       percentageAwarded: 50,
-      reasoning: "AI grading unavailable — partial credit given",
+      reasoning: "AI grading unavailable — partial credit awarded automatically.",
     }));
   }
 }
 
-// Grade foundational answers by question type: multiple_choice, self_assessment, open_ended
+// ─── Grade Foundational Answers by Question Type ─────────────────────────────
 async function calculateFoundationalScore(studentAnswers) {
   const answerKey = await getFoundationalAnswerKey();
 
@@ -170,8 +216,7 @@ async function calculateFoundationalScore(studentAnswers) {
         }
       } else {
         earnedPoints = q.weight * 0.5;
-        gradingReasoning =
-          "Self-assessment: Partial credit (no rubric defined)";
+        gradingReasoning = "Self-assessment: Partial credit (no rubric defined)";
       }
 
       if (isCorrect) correctCount++;
@@ -187,7 +232,7 @@ async function calculateFoundationalScore(studentAnswers) {
           weight: q.weight,
           subCategory: q.subCategory,
         });
-        return; // Defer — will be added to results after AI grading
+        return; // Defer — added to results after AI grading below
       }
     } else {
       gradingReasoning = "Unknown question type — no credit given";
@@ -212,12 +257,12 @@ async function calculateFoundationalScore(studentAnswers) {
     });
   });
 
-  // Process open-ended questions via batched AI grading
+  // ── Process open-ended questions via batched AI grading ───────────────────
   let subjectiveGradingDetails = [];
 
   if (subjectiveQuestionsToGrade.length > 0) {
     const gradingResults = await gradeAllSubjectiveAnswers(
-      subjectiveQuestionsToGrade,
+      subjectiveQuestionsToGrade
     );
 
     gradingResults.forEach((grading) => {
@@ -282,7 +327,7 @@ async function calculateFoundationalScore(studentAnswers) {
   };
 }
 
-// Derive per-subcategory readiness scores (0-5) from foundational results
+// ─── Derive Per-Subcategory Readiness Scores (0–5) ───────────────────────────
 async function analyzePrerequisites(foundationalDetails) {
   if (!foundationalDetails) return null;
 
@@ -293,18 +338,20 @@ async function analyzePrerequisites(foundationalDetails) {
       ? targetSubCategories
       : [targetSubCategories];
 
-    const catQuestions = results.filter((r) => targets.includes(r.subCategory));
+    const catQuestions = results.filter((r) =>
+      targets.includes(r.subCategory)
+    );
 
     if (catQuestions.length === 0)
       return Math.round(foundationalDetails.score / 20);
 
     const totalPossibleWeight = catQuestions.reduce(
       (sum, q) => sum + (q.weight || 1),
-      0,
+      0
     );
     const totalEarnedWeight = catQuestions.reduce(
       (sum, q) => sum + (q.earnedPoints || 0),
-      0,
+      0
     );
 
     return Math.round((totalEarnedWeight / totalPossibleWeight) * 5);
@@ -320,7 +367,7 @@ async function analyzePrerequisites(foundationalDetails) {
 
   if (prereqScore < 3) {
     warnings.push(
-      "Basic skills (math, English, computer literacy) need reinforcement",
+      "Basic skills (math, English, computer literacy) need reinforcement"
     );
     recommendations.push("Practice basic math, English, and computer skills");
   }
@@ -330,7 +377,9 @@ async function analyzePrerequisites(foundationalDetails) {
   }
   if (logicScore < 3) {
     warnings.push("Problem-solving and logical thinking need practice");
-    recommendations.push("Work on logic puzzles and problem-solving exercises");
+    recommendations.push(
+      "Work on logic puzzles and problem-solving exercises"
+    );
   }
   if (foundationalDetails.score < 50) {
     warnings.push("Overall foundational readiness is low");
@@ -353,7 +402,7 @@ async function analyzePrerequisites(foundationalDetails) {
   };
 }
 
-// Flatten nested answer categories into dot-notation keys for prompt formatting
+// ─── Flatten Nested Answers into Dot-Notation Keys ───────────────────────────
 function flattenAnswers(nested) {
   const flat = {};
   const categoryMap = {
@@ -374,7 +423,7 @@ function flattenAnswers(nested) {
   return flat;
 }
 
-// Format flattened answers into a readable string for the AI prompt
+// ─── Format Flattened Answers for AI Prompt ───────────────────────────────────
 function formatAnswers(flat) {
   return Object.entries(flat)
     .map(([question, value]) => {
@@ -387,19 +436,27 @@ function formatAnswers(flat) {
     .join("\n");
 }
 
-// Main evaluation endpoint — grades assessment, runs AI analysis, persists result
-// Requires JWT authentication
+// ─── POST /evaluate-assessment ────────────────────────────────────────────────
+// Main evaluation endpoint: grades assessment, runs AI analysis, persists result.
 router.post("/evaluate-assessment", authMiddleware, async (req, res) => {
   try {
-    const { userId, fullName, email, preferredCourse, answers, programScores } =
-      req.body;
+    const {
+      userId,
+      fullName,
+      email,
+      preferredCourse,
+      answers,
+      programScores,
+    } = req.body;
 
     if (!userId || !answers) {
       return res.status(400).json({ error: "Missing required fields" });
     }
 
     if (req.user.userId.toString() !== userId.toString()) {
-      return res.status(403).json({ success: false, message: "Unauthorized." });
+      return res
+        .status(403)
+        .json({ success: false, message: "Unauthorized." });
     }
 
     const flatAnswers = flattenAnswers(answers);
@@ -416,7 +473,7 @@ router.post("/evaluate-assessment", authMiddleware, async (req, res) => {
       Object.keys(answers.foundationalAssessment).length > 0
     ) {
       foundationalDetails = await calculateFoundationalScore(
-        answers.foundationalAssessment,
+        answers.foundationalAssessment
       );
       prereqAnalysis = await analyzePrerequisites(foundationalDetails);
       foundationalScore = foundationalDetails.score;
@@ -542,11 +599,7 @@ Respond ONLY with valid JSON (no markdown, no explanation):
   "preparationNeeded": ["topic 1", "topic 2", "topic 3"]
 }`;
 
-    const model = genAI.getGenerativeModel({
-      model: "gemini-3-flash-preview",
-      generationConfig: { responseMimeType: "application/json" },
-    });
-
+    const model = createGeminiModel("gemini-2.5-flash-preview-04-17");
     const aiResponse = await model.generateContent(prompt);
     const parsed = JSON.parse(aiResponse.response.text());
 
@@ -554,13 +607,16 @@ Respond ONLY with valid JSON (no markdown, no explanation):
       foundationalAssessment: answers.foundationalAssessment
         ? new Map(Object.entries(answers.foundationalAssessment))
         : new Map(),
-      academicAptitude: new Map(Object.entries(answers.academicAptitude || {})),
+      academicAptitude: new Map(
+        Object.entries(answers.academicAptitude || {})
+      ),
       technicalSkills: new Map(Object.entries(answers.technicalSkills || {})),
       careerInterest: new Map(Object.entries(answers.careerInterest || {})),
       learningWorkStyle: new Map(
-        Object.entries(answers.learningWorkStyle || {}),
+        Object.entries(answers.learningWorkStyle || {})
       ),
     };
+
     const evaluationDoc = new Evaluation({
       userId,
       userName: fullName,
@@ -611,15 +667,22 @@ Respond ONLY with valid JSON (no markdown, no explanation):
   }
 });
 
-// Save a pre-built evaluation payload directly
+// ─── POST /save-evaluation ────────────────────────────────────────────────────
+// Save a pre-built evaluation payload directly (no AI call).
 router.post("/save-evaluation", authMiddleware, async (req, res) => {
   try {
     const { userId, recommendedCourse } = req.body;
-    if (!userId || !recommendedCourse)
-      return res.status(400).json({ success: false });
+
+    if (!userId || !recommendedCourse) {
+      return res
+        .status(400)
+        .json({ success: false, message: "Missing required fields." });
+    }
 
     if (req.user.userId.toString() !== userId) {
-      return res.status(403).json({ success: false, message: "Unauthorized." });
+      return res
+        .status(403)
+        .json({ success: false, message: "Unauthorized." });
     }
 
     const evaluationDoc = new Evaluation(req.body);
@@ -630,17 +693,19 @@ router.post("/save-evaluation", authMiddleware, async (req, res) => {
   }
 });
 
-// Retrieve all evaluations for a given user, newest first
+// ─── GET /get-evaluations/:userId ─────────────────────────────────────────────
+// Retrieve all evaluations for a given user, newest first.
 router.get("/get-evaluations/:userId", authMiddleware, async (req, res) => {
   try {
     const evaluations = await Evaluation.find({
       userId: req.params.userId,
-    }).sort({
-      submissionDate: -1,
+    }).sort({ submissionDate: -1 });
+
+    res.status(200).json({
+      success: true,
+      count: evaluations.length,
+      data: evaluations,
     });
-    res
-      .status(200)
-      .json({ success: true, count: evaluations.length, data: evaluations });
   } catch (error) {
     res.status(500).json({ success: false, error: error.message });
   }
