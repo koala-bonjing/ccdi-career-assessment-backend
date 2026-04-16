@@ -599,7 +599,7 @@ Respond ONLY with valid JSON (no markdown, no explanation):
   "preparationNeeded": ["topic 1", "topic 2", "topic 3"]
 }`;
 
-    const model = createGeminiModel("gemini-2.5-flash-preview-04-17");
+    const model = createGeminiModel("gemini-3-flash-preview");
     const aiResponse = await model.generateContent(prompt);
     const parsed = JSON.parse(aiResponse.response.text());
 
