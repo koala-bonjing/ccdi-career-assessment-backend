@@ -1,12 +1,15 @@
 // routes/admin.auth.js
 const express = require("express");
 const router = express.Router();
-const { authenticator } = require("otplib");
+const speakeasy = require("speakeasy");
 const qrcode = require("qrcode");
 const User = require("../models/User");
 const AuditLog = require("../models/AuditLog");
 const { generateToken, requireAdmin } = require("../utils/authMiddleware");
-const { adminLoginLimiter, adminSetupLimiter } = require("../utils/rateLimiters");
+const {
+  adminLoginLimiter,
+  adminSetupLimiter,
+} = require("../utils/rateLimiters");
 
 // ── Helper ─────────────────────────────────────────────────────
 const logAudit = async (adminId, adminEmail, action, req, extra = {}) => {
@@ -34,12 +37,14 @@ router.post("/login", adminLoginLimiter, async (req, res) => {
     const { email, password } = req.body;
 
     if (!email || !password) {
-      return res.status(400).json({ message: "Email and password are required" });
+      return res
+        .status(400)
+        .json({ message: "Email and password are required" });
     }
 
     // Find user — explicitly select totpSecret since it's select:false
     const user = await User.findOne({ email: email.toLowerCase() }).select(
-      "+totpSecret"
+      "+totpSecret",
     );
 
     // Generic message — don't reveal whether email exists
@@ -52,7 +57,7 @@ router.post("/login", adminLoginLimiter, async (req, res) => {
     // Check lockout
     if (user.isAdminLocked()) {
       const minutesLeft = Math.ceil(
-        (user.adminLockedUntil - new Date()) / 60000
+        (user.adminLockedUntil - new Date()) / 60000,
       );
       return res.status(423).json({
         success: false,
@@ -73,7 +78,12 @@ router.post("/login", adminLoginLimiter, async (req, res) => {
     // ── TOTP is set up → require the 6-digit code ──
     if (user.totpEnabled) {
       // Issue a short-lived temp token — only good for the TOTP verify step
-      const tempToken = generateToken(user._id, user.email, false, "pending_admin");
+      const tempToken = generateToken(
+        user._id,
+        user.email,
+        false,
+        "pending_admin",
+      );
 
       return res.status(200).json({
         success: true,
@@ -94,7 +104,7 @@ router.post("/login", adminLoginLimiter, async (req, res) => {
     return res.status(200).json({
       success: true,
       requiresTOTP: false,
-      totpSetupRequired: true,   // front-end should redirect to TOTP setup
+      totpSetupRequired: true, // front-end should redirect to TOTP setup
       token,
       user: {
         id: user._id,
@@ -107,7 +117,9 @@ router.post("/login", adminLoginLimiter, async (req, res) => {
     });
   } catch (error) {
     console.error("Admin login error:", error);
-    res.status(500).json({ success: false, message: "Server error during login" });
+    res
+      .status(500)
+      .json({ success: false, message: "Server error during login" });
   }
 });
 
@@ -120,27 +132,38 @@ router.post("/verify-totp", async (req, res) => {
     const { tempToken, totpCode } = req.body;
 
     if (!tempToken || !totpCode) {
-      return res.status(400).json({ message: "Token and TOTP code are required" });
+      return res
+        .status(400)
+        .json({ message: "Token and TOTP code are required" });
     }
 
     // Verify the temp token
     let decoded;
     try {
-      decoded = require("jsonwebtoken").verify(tempToken, process.env.JWT_SECRET);
+      decoded = require("jsonwebtoken").verify(
+        tempToken,
+        process.env.JWT_SECRET,
+      );
     } catch {
-      return res.status(401).json({ success: false, message: "Invalid or expired session" });
+      return res
+        .status(401)
+        .json({ success: false, message: "Invalid or expired session" });
     }
 
     const user = await User.findById(decoded.id).select("+totpSecret");
 
     if (!user || !user.isAdmin || !user.totpEnabled || !user.totpSecret) {
-      return res.status(401).json({ success: false, message: "Invalid session" });
+      return res
+        .status(401)
+        .json({ success: false, message: "Invalid session" });
     }
 
     // Verify the TOTP code
-    const isValid = authenticator.verify({
-      token: totpCode.replace(/\s/g, ""),
+    const isValid = speakeasy.totp.verify({
       secret: user.totpSecret,
+      encoding: "base32",
+      token: totpCode.replace(/\s/g, ""),
+      window: 1,
     });
 
     if (!isValid) {
@@ -148,7 +171,9 @@ router.post("/verify-totp", async (req, res) => {
       await logAudit(user._id, user.email, "ADMIN_LOGIN_FAILED", req, {
         meta: { reason: "wrong_totp" },
       });
-      return res.status(401).json({ success: false, message: "Invalid authenticator code" });
+      return res
+        .status(401)
+        .json({ success: false, message: "Invalid authenticator code" });
     }
 
     // All checks passed — issue the real admin JWT
@@ -173,7 +198,9 @@ router.post("/verify-totp", async (req, res) => {
     });
   } catch (error) {
     console.error("TOTP verify error:", error);
-    res.status(500).json({ success: false, message: "Server error during verification" });
+    res
+      .status(500)
+      .json({ success: false, message: "Server error during verification" });
   }
 });
 
@@ -183,42 +210,52 @@ router.post("/verify-totp", async (req, res) => {
 // Protected: requires valid admin JWT (without TOTP check — they
 // haven't set it up yet)
 // ─────────────────────────────────────────────────────────────
-router.post("/setup-totp", adminSetupLimiter, requireAdmin, async (req, res) => {
-  try {
-    const user = await User.findById(req.user._id).select("+totpSecret");
+router.post(
+  "/setup-totp",
+  adminSetupLimiter,
+  requireAdmin,
+  async (req, res) => {
+    try {
+      const user = await User.findById(req.user._id).select("+totpSecret");
 
-    if (user.totpEnabled) {
-      return res.status(400).json({
-        success: false,
-        message: "2FA is already enabled on this account",
+      if (user.totpEnabled) {
+        return res.status(400).json({
+          success: false,
+          message: "2FA is already enabled on this account",
+        });
+      }
+
+      // Generate a new TOTP secret
+      const secretObj = speakeasy.generateSecret({
+        name: `CCDI Sorsogon Admin (${user.email})`,
+        length: 20,
       });
+      const secret = secretObj.base32;
+      const otpAuthUrl = secretObj.otpauth_url;
+      // Temporarily store secret (not enabled yet until confirmed)
+      user.totpSecret = secret;
+      await user.save();
+
+      // Generate QR code as base64 data URL
+      const qrCodeDataUrl = await qrcode.toDataURL(otpAuthUrl);
+
+      await logAudit(user._id, user.email, "TOTP_SETUP", req);
+
+      res.status(200).json({
+        success: true,
+        qrCode: qrCodeDataUrl, // render this as <img src={qrCode} />
+        secret, // show as manual entry fallback
+        message:
+          "Scan the QR code with Google Authenticator or Authy, then confirm with your first code",
+      });
+    } catch (error) {
+      console.error("TOTP setup error:", error);
+      res
+        .status(500)
+        .json({ success: false, message: "Server error during TOTP setup" });
     }
-
-    // Generate a new TOTP secret
-    const secret = authenticator.generateSecret();
-    const appName = "CCDI Sorsogon Admin";
-    const otpAuthUrl = authenticator.keyuri(user.email, appName, secret);
-
-    // Temporarily store secret (not enabled yet until confirmed)
-    user.totpSecret = secret;
-    await user.save();
-
-    // Generate QR code as base64 data URL
-    const qrCodeDataUrl = await qrcode.toDataURL(otpAuthUrl);
-
-    await logAudit(user._id, user.email, "TOTP_SETUP", req);
-
-    res.status(200).json({
-      success: true,
-      qrCode: qrCodeDataUrl,       // render this as <img src={qrCode} />
-      secret,                       // show as manual entry fallback
-      message: "Scan the QR code with Google Authenticator or Authy, then confirm with your first code",
-    });
-  } catch (error) {
-    console.error("TOTP setup error:", error);
-    res.status(500).json({ success: false, message: "Server error during TOTP setup" });
-  }
-});
+  },
+);
 
 // ─────────────────────────────────────────────────────────────
 // POST /api/admin/auth/confirm-totp
@@ -248,15 +285,18 @@ router.post("/confirm-totp", requireAdmin, async (req, res) => {
       });
     }
 
-    const isValid = authenticator.verify({
-      token: totpCode.replace(/\s/g, ""),
+    const isValid = speakeasy.totp.verify({
       secret: user.totpSecret,
+      encoding: "base32",
+      token: totpCode.replace(/\s/g, ""),
+      window: 1, // allows 1 step tolerance for clock drift
     });
 
     if (!isValid) {
       return res.status(401).json({
         success: false,
-        message: "Invalid code — make sure your device clock is synced and try again",
+        message:
+          "Invalid code — make sure your device clock is synced and try again",
       });
     }
 
@@ -268,11 +308,15 @@ router.post("/confirm-totp", requireAdmin, async (req, res) => {
 
     res.status(200).json({
       success: true,
-      message: "✅ 2FA enabled successfully. It will be required on your next login.",
+      message:
+        "✅ 2FA enabled successfully. It will be required on your next login.",
     });
   } catch (error) {
     console.error("TOTP confirm error:", error);
-    res.status(500).json({ success: false, message: "Server error during TOTP confirmation" });
+    res.status(500).json({
+      success: false,
+      message: "Server error during TOTP confirmation",
+    });
   }
 });
 
@@ -284,7 +328,9 @@ router.post("/logout", requireAdmin, async (req, res) => {
     await logAudit(req.user._id, req.user.email, "ADMIN_LOGOUT", req);
     res.status(200).json({ success: true, message: "Logged out successfully" });
   } catch (error) {
-    res.status(500).json({ success: false, message: "Server error during logout" });
+    res
+      .status(500)
+      .json({ success: false, message: "Server error during logout" });
   }
 });
 
