@@ -1,7 +1,6 @@
-// utils/rateLimiters.js
 const rateLimit = require("express-rate-limit");
+const { ipKeyGenerator } = require("express-rate-limit");
 
-// Strict limiter for admin login — 5 attempts per 15 min per IP
 const adminLoginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 5,
@@ -11,13 +10,12 @@ const adminLoginLimiter = rateLimit({
     success: false,
     message: "Too many login attempts. Please try again after 15 minutes.",
   },
-  // Custom key: IP + email combo so one bad actor can't lock out all admins
+  // Use the built-in helper to handle IPv6 safely
   keyGenerator: (req) => {
-    return `${req.ip}_${req.body?.email || "unknown"}`;
+    return `${ipKeyGenerator(req)}_${req.body?.email || "unknown"}`;
   },
 });
 
-// Looser limiter for TOTP setup endpoint
 const adminSetupLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
   max: 10,
