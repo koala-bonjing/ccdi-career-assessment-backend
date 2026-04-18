@@ -48,7 +48,6 @@ const userSchema = new mongoose.Schema(
       type: Date,
       default: null,
     },
-    // 🔐 NEW: Password Reset Fields
     passwordResetCode: {
       type: String,
       default: null,
@@ -63,25 +62,90 @@ const userSchema = new mongoose.Schema(
         ref: "AssessmentSession",
       },
     ],
+
+    // ─── Admin fields ──────────────────────────────────────────
+    isAdmin: {
+      type: Boolean,
+      default: false,
+    },
+    // Granular roles for future-proofing (optional but recommended)
+    role: {
+      type: String,
+      enum: ["student", "admin", "superadmin"],
+      default: "student",
+    },
+    // TOTP 2FA
+    totpSecret: {
+      type: String,
+      default: null,
+      select: false, // never returned in queries unless explicitly asked
+    },
+    totpEnabled: {
+      type: Boolean,
+      default: false,
+    },
+    // Admin audit trail
+    lastAdminLogin: {
+      type: Date,
+      default: null,
+    },
+    failedAdminLoginAttempts: {
+      type: Number,
+      default: 0,
+    },
+    adminLockedUntil: {
+      type: Date,
+      default: null,
+    },
   },
   {
     timestamps: true,
   },
 );
 
-// Hash password before saving
+// ── Indexes ────────────────────────────────────────────────────
+userSchema.index({ isAdmin: 1 }); // fast admin lookups
+userSchema.index({ email: 1, isAdmin: 1 });
+
+// ── Hash password before saving ────────────────────────────────
 userSchema.pre("save", async function (next) {
   if (!this.isModified("password")) return next();
   this.password = await bcrypt.hash(this.password, 12);
   next();
 });
 
-// Compare password method
+// ── Instance methods ───────────────────────────────────────────
 userSchema.methods.correctPassword = async function (
   candidatePassword,
   userPassword,
 ) {
   return await bcrypt.compare(candidatePassword, userPassword);
+};
+
+// Check if admin account is locked out
+userSchema.methods.isAdminLocked = function () {
+  if (this.adminLockedUntil && this.adminLockedUntil > new Date()) {
+    return true;
+  }
+  return false;
+};
+
+// Record a failed admin login — locks after 5 failures for 30 min
+userSchema.methods.recordFailedAdminLogin = async function () {
+  this.failedAdminLoginAttempts += 1;
+  if (this.failedAdminLoginAttempts >= 5) {
+    this.adminLockedUntil = new Date(Date.now() + 30 * 60 * 1000);
+    this.failedAdminLoginAttempts = 0; // reset counter after locking
+  }
+  await this.save();
+};
+
+// Clear lockout on successful login
+userSchema.methods.recordSuccessfulAdminLogin = async function () {
+  this.failedAdminLoginAttempts = 0;
+  this.adminLockedUntil = null;
+  this.lastAdminLogin = new Date();
+  await this.save();
 };
 
 module.exports = mongoose.model("User", userSchema);

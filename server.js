@@ -9,6 +9,7 @@ const adminEvaluationRoutes = require("./routes/userEvaluationRoutes"); // For a
 const questionRoutes = require("./routes/questionRoutes");
 const authRoutes = require("./routes/authRoutes");
 const userRoutes = require("./routes/userRoutes");
+const adminAuthRoutes = require("./routes/adminAuthRoutes");
 
 const app = express();
 const PORT = process.env.PORT || 4000;
@@ -41,6 +42,7 @@ app.get("/", (req, res) => {
 
 // ✅ API Routes - Each mounted ONCE with clear paths
 app.use("/api/auth", authRoutes);
+app.use("/api/admin/auth", adminAuthRoutes);s
 app.use("/api/questions", questionRoutes);
 app.use("/api/assessments", assessmentRoutes); // Assessment taking routes (contains /evaluate-assessment, /get-evaluations/:userId)
 app.use("/api/admin/evaluations", adminEvaluationRoutes); // Admin CRUD operations
