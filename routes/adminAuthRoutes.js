@@ -4,7 +4,7 @@ const router = express.Router();
 const speakeasy = require("speakeasy");
 const qrcode = require("qrcode");
 const User = require("../models/User");
-const AuditLog = require("../models/AuditLog");
+const AuditLog = require("../models/AuditLogs");
 const { generateToken, requireAdmin } = require("../utils/authMiddleware");
 const {
   adminLoginLimiter,
