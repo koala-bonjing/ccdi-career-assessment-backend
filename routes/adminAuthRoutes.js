@@ -9,7 +9,7 @@ const { generateToken, requireAdmin } = require("../utils/authMiddleware");
 const {
   adminLoginLimiter,
   adminSetupLimiter,
-} = require("../utils/rateLimiters");
+} = require("../utils/rateLimiter");
 
 // ── Helper ─────────────────────────────────────────────────────
 const logAudit = async (adminId, adminEmail, action, req, extra = {}) => {
