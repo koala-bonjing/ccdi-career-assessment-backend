@@ -19,20 +19,24 @@ const allowedOrigins = [
   "http://localhost:5174",
   "http://localhost:3000",
   "https://ccdi-career-assestment.vercel.app",
-  "https://ccdi-admin-phi.vercel.app", // ← replace with your actual admin URL
+  "https://ccdi-admin-phi.vercel.app",
+  "https://ccdi-career-assestment.vercel.app",
 ];
 
-app.use(cors({
-  origin: (origin, callback) => {
-    // Allow server-to-server requests (no origin) and listed origins
-    if (!origin || allowedOrigins.includes(origin)) return callback(null, true);
-    callback(new Error(`CORS blocked for origin: ${origin}`));
-  },
-  methods: ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
-  allowedHeaders: ["Content-Type", "Authorization"],
-  credentials: true,
-  optionsSuccessStatus: 200,
-}));
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      // Allow server-to-server requests (no origin) and listed origins
+      if (!origin || allowedOrigins.includes(origin))
+        return callback(null, true);
+      callback(new Error(`CORS blocked for origin: ${origin}`));
+    },
+    methods: ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization"],
+    credentials: true,
+    optionsSuccessStatus: 200,
+  }),
+);
 
 // Handle preflight for all routes
 app.options("*", cors());
@@ -47,7 +51,7 @@ app.get("/", (req, res) => {
   });
 });
 
-app.use("/api/auth", authRoutes);
+//app.use("/api/auth", authRoutes);
 app.use("/api/admin/auth", adminAuthRoutes);
 app.use("/api/questions", questionRoutes);
 app.use("/api/assessments", assessmentRoutes);
@@ -65,7 +69,7 @@ mongoose
   .connect(process.env.MONGO_DB_URI)
   .then(() => {
     app.listen(PORT, HOST, () =>
-      console.log(`✅ Server running on http://${HOST}:${PORT}`)
+      console.log(`✅ Server running on http://${HOST}:${PORT}`),
     );
   })
   .catch((err) => console.error("MongoDB connection error:", err));
