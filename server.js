@@ -51,8 +51,8 @@ app.get("/", (req, res) => {
   });
 });
 
-//app.use("/api/auth", authRoutes);
-app.use("/api/admin/auth", adminAuthRoutes);
+app.use("/api/auth", authRoutes);
+//app.use("/api/admin/auth", adminAuthRoutes);
 app.use("/api/questions", questionRoutes);
 app.use("/api/assessments", assessmentRoutes);
 app.use("/api/admin/evaluations", adminEvaluationRoutes);
