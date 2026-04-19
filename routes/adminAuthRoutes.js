@@ -1,9 +1,14 @@
+// routes/adminAuthRoutes.js
 const express = require("express");
 const router = express.Router();
 const { authenticator } = require("otplib");
 const qrcode = require("qrcode");
 const Admin = require("../models/Admin");
-const { generateAdminToken, generateTempAdminToken, requireAdmin } = require("../utils/adminAuthMiddleware");
+const {
+  generateAdminToken,
+  generateTempAdminToken,
+  requireAdmin,
+} = require("../utils/adminAuthMiddleware");
 
 // ─────────────────────────────────────────────────────────────
 // POST /api/admin/auth/login
@@ -18,7 +23,6 @@ router.post("/login", async (req, res) => {
 
     const admin = await Admin.findOne({ email: email.toLowerCase() }).select("+totpSecret");
 
-    // Generic message — don't reveal whether the email exists
     if (!admin || !admin.isActive) {
       return res.status(401).json({ success: false, message: "Invalid credentials." });
     }
@@ -34,7 +38,6 @@ router.post("/login", async (req, res) => {
       return res.status(401).json({ success: false, message: "Invalid credentials." });
     }
 
-    // Password correct — check TOTP status
     if (admin.totpEnabled) {
       const tempToken = generateTempAdminToken(admin._id, admin.email);
       return res.status(200).json({
@@ -81,7 +84,10 @@ router.post("/verify-totp", async (req, res) => {
 
     let decoded;
     try {
-      decoded = require("jsonwebtoken").verify(tempToken, process.env.JWT_SECRET || "fallback_secret_for_development");
+      decoded = require("jsonwebtoken").verify(
+        tempToken,
+        process.env.JWT_SECRET || "fallback_secret_for_development"
+      );
     } catch {
       return res.status(401).json({ success: false, message: "Invalid or expired session." });
     }
