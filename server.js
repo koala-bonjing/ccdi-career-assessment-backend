@@ -3,11 +3,11 @@ const cors = require("cors");
 const mongoose = require("mongoose");
 require("dotenv").config();
 
-const assessmentRoutes = require("./routes/evaluationRoutes");
-const adminEvaluationRoutes = require("./routes/userEvaluationRoutes");
-const questionRoutes = require("./routes/questionRoutes");
-const authRoutes = require("./routes/authRoutes");
-const userRoutes = require("./routes/userRoutes");
+//const assessmentRoutes = require("./routes/evaluationRoutes");
+//const adminEvaluationRoutes = require("./routes/userEvaluationRoutes");
+//const questionRoutes = require("./routes/questionRoutes");
+//const authRoutes = require("./routes/authRoutes");
+//const userRoutes = require("./routes/userRoutes");
 //const adminAuthRoutes = require("./routes/adminAuthRoutes");
 
 const app = express();
