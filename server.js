@@ -8,7 +8,7 @@ const adminEvaluationRoutes = require("./routes/userEvaluationRoutes");
 const questionRoutes = require("./routes/questionRoutes");
 const authRoutes = require("./routes/authRoutes");
 const userRoutes = require("./routes/userRoutes");
-const adminAuthRoutes = require("./routes/adminAuthRoutes");
+//const adminAuthRoutes = require("./routes/adminAuthRoutes");
 
 const app = express();
 const PORT = process.env.PORT || 4000;
