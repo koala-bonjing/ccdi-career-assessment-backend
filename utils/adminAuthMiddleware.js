@@ -2,7 +2,7 @@
 const jwt = require("jsonwebtoken");
 const Admin = require("../models/Admin");
 
-const JWT_SECRET = process.env.JWT_SECRET || "fallback_secret_for_development";
+const JWT_SECRET = process.env.ADMIN_JWT_SECRET || "fallback_secret_for_development";
 
 // ─────────────────────────────────────────────────────────────
 // Token generators

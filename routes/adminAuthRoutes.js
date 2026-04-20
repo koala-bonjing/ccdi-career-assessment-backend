@@ -86,7 +86,7 @@ router.post("/verify-totp", async (req, res) => {
     try {
       decoded = require("jsonwebtoken").verify(
         tempToken,
-        process.env.JWT_SECRET || "fallback_secret_for_development"
+        process.env.ADMIN_JWT_SECRET || "fallback_secret_for_development"
       );
     } catch {
       return res.status(401).json({ success: false, message: "Invalid or expired session." });
