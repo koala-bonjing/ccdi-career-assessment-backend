@@ -1,6 +1,6 @@
 // utils/adminAuthMiddleware.js
 const jwt = require("jsonwebtoken");
-const User = require("../models/Admin");
+const Admin = require("../models/Admin");
 
 const JWT_SECRET = process.env.JWT_SECRET || "fallback_secret_for_development";
 
@@ -63,12 +63,10 @@ const requireAdmin = async (req, res, next) => {
       });
     }
 
-    // Re-verify from DB — catches demoted/deleted admins with still-valid tokens
-    const user = await User.findById(decoded.userId).select(
-      "-password -totpSecret",
-    );
+    // Re-verify from DB — catches demoted/deleted/disabled admins with still-valid tokens
+    const user = await Admin.findById(decoded.userId).select("-password -totpSecret");
 
-    if (!user || !user.isAdmin) {
+    if (!user || !user.isActive || !["admin", "superadmin"].includes(user.role)) {
       return res.status(403).json({
         success: false,
         message: "Admin access required.",
@@ -76,10 +74,8 @@ const requireAdmin = async (req, res, next) => {
     }
 
     // Check account lockout
-    if (user.isAdminLocked()) {
-      const minutesLeft = Math.ceil(
-        (user.adminLockedUntil - new Date()) / 60000,
-      );
+    if (user.isLocked()) {
+      const minutesLeft = Math.ceil((user.lockedUntil - new Date()) / 60000);
       return res.status(423).json({
         success: false,
         message: `Account locked. Try again in ${minutesLeft} minute(s).`,
