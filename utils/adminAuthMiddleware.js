@@ -64,9 +64,21 @@ const requireAdmin = async (req, res, next) => {
     }
 
     // Re-verify from DB — catches demoted/deleted/disabled admins with still-valid tokens
-    const user = await Admin.findById(decoded.userId).select("-password -totpSecret");
+    const user = await Admin.findById(decoded.userId).select(
+      "-password -totpSecret",
+    );
 
-    if (!user || !user.isActive || !["admin", "superadmin"].includes(user.role)) {
+    // DEBUG — remove after fixing
+    console.log("decoded:", decoded);
+    console.log("user found:", user);
+    console.log("user.role:", user?.role);
+    console.log("user.isActive:", user?.isActive);
+
+    if (
+      !user ||
+      !user.isActive ||
+      !["admin", "superadmin"].includes(user.role)
+    ) {
       return res.status(403).json({
         success: false,
         message: "Admin access required.",
