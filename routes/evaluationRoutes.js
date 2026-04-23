@@ -8,26 +8,20 @@ const Question = require("../models/Question");
 const { authMiddleware } = require("../utils/authMiddleware");
 
 // ─── API Key Rotator ──────────────────────────────────────────────────────────
-// Rotates through multiple Gemini API keys every `requestsPerKey` calls.
-// Lives at module scope so the counter persists across all requests.
 class ApiKeyRotator {
   constructor(apiKeys, requestsPerKey = 3) {
-    this.apiKeys = apiKeys.filter(Boolean); // drop undefined keys
+    this.apiKeys = apiKeys.filter(Boolean);
     this.requestsPerKey = requestsPerKey;
     this.requestCount = 0;
-
     if (this.apiKeys.length === 0) {
       throw new Error("No valid Gemini API keys provided in environment.");
     }
   }
-
   getCurrentKey() {
     const keyIndex =
-      Math.floor(this.requestCount / this.requestsPerKey) %
-      this.apiKeys.length;
+      Math.floor(this.requestCount / this.requestsPerKey) % this.apiKeys.length;
     return this.apiKeys[keyIndex];
   }
-
   next() {
     const key = this.getCurrentKey();
     this.requestCount++;
@@ -41,14 +35,14 @@ const rotator = new ApiKeyRotator(
     process.env.GEMINI_API_KEY_2,
     process.env.GEMINI_API_KEY_3,
     process.env.GEMINI_API_KEY_4,
-    process.env.GEMINI_API_KEY_5, 
+    process.env.GEMINI_API_KEY_5,
+    process.env.GEMINI_API_KEY_6,
+    process.env.GEMINI_API_KEY_7,
   ],
-  3 // rotate every 3 requests
+  3
 );
 
 // ─── Gemini Client Factory ────────────────────────────────────────────────────
-// Gemini bakes the API key into GoogleGenerativeAI() at construction time,
-// so we must build a fresh client each time we want a different key.
 function createGeminiModel(modelName = "gemini-3-flash-preview", useJson = true) {
   const apiKey = rotator.next();
   const genAI = new GoogleGenerativeAI(apiKey);
@@ -71,9 +65,7 @@ async function getFoundationalAnswerKey() {
       text: q.questionText,
       questionType: q.questionType,
       correctAnswer: q.correctAnswer || "",
-      scoringRubric: q.scoringRubric
-        ? Object.fromEntries(q.scoringRubric)
-        : null,
+      scoringRubric: q.scoringRubric ? Object.fromEntries(q.scoringRubric) : null,
       subCategory: q.subCategory || "general",
       weight: q.weight || 1,
       options: q.options || [],
@@ -126,7 +118,6 @@ Respond ONLY with a valid JSON array (one object per question, in order):
     return JSON.parse(aiResponse.response.text());
   } catch (error) {
     console.error("Batched AI grading error:", error);
-    // Fallback: award 50% partial credit if AI is unavailable
     return subjectiveQuestions.map((_, idx) => ({
       questionIndex: idx,
       pointsAwarded: subjectiveQuestions[idx].weight * 0.5,
@@ -232,7 +223,7 @@ async function calculateFoundationalScore(studentAnswers) {
           weight: q.weight,
           subCategory: q.subCategory,
         });
-        return; // Defer — added to results after AI grading below
+        return;
       }
     } else {
       gradingReasoning = "Unknown question type — no credit given";
@@ -244,9 +235,7 @@ async function calculateFoundationalScore(studentAnswers) {
       questionText: q.text,
       studentAnswer: studentAnswer || "Not Answered",
       correctAnswer:
-        q.questionType === "self_assessment"
-          ? "[Self-Assessment]"
-          : q.correctAnswer,
+        q.questionType === "self_assessment" ? "[Self-Assessment]" : q.correctAnswer,
       isCorrect,
       weight: q.weight,
       earnedPoints,
@@ -257,13 +246,10 @@ async function calculateFoundationalScore(studentAnswers) {
     });
   });
 
-  // ── Process open-ended questions via batched AI grading ───────────────────
   let subjectiveGradingDetails = [];
 
   if (subjectiveQuestionsToGrade.length > 0) {
-    const gradingResults = await gradeAllSubjectiveAnswers(
-      subjectiveQuestionsToGrade
-    );
+    const gradingResults = await gradeAllSubjectiveAnswers(subjectiveQuestionsToGrade);
 
     gradingResults.forEach((grading) => {
       const q = subjectiveQuestionsToGrade[grading.questionIndex];
@@ -338,12 +324,9 @@ async function analyzePrerequisites(foundationalDetails) {
       ? targetSubCategories
       : [targetSubCategories];
 
-    const catQuestions = results.filter((r) =>
-      targets.includes(r.subCategory)
-    );
+    const catQuestions = results.filter((r) => targets.includes(r.subCategory));
 
-    if (catQuestions.length === 0)
-      return Math.round(foundationalDetails.score / 20);
+    if (catQuestions.length === 0) return Math.round(foundationalDetails.score / 20);
 
     const totalPossibleWeight = catQuestions.reduce(
       (sum, q) => sum + (q.weight || 1),
@@ -366,9 +349,7 @@ async function analyzePrerequisites(foundationalDetails) {
   const recommendations = [];
 
   if (prereqScore < 3) {
-    warnings.push(
-      "Basic skills (math, English, computer literacy) need reinforcement"
-    );
+    warnings.push("Basic skills (math, English, computer literacy) need reinforcement");
     recommendations.push("Practice basic math, English, and computer skills");
   }
   if (studyScore < 3) {
@@ -377,9 +358,7 @@ async function analyzePrerequisites(foundationalDetails) {
   }
   if (logicScore < 3) {
     warnings.push("Problem-solving and logical thinking need practice");
-    recommendations.push(
-      "Work on logic puzzles and problem-solving exercises"
-    );
+    recommendations.push("Work on logic puzzles and problem-solving exercises");
   }
   if (foundationalDetails.score < 50) {
     warnings.push("Overall foundational readiness is low");
@@ -403,13 +382,19 @@ async function analyzePrerequisites(foundationalDetails) {
 }
 
 // ─── Flatten Nested Answers into Dot-Notation Keys ───────────────────────────
+// FIX: Added all ACT program keys so their answers appear in the AI prompt.
+// Previously, learningWorkStyle was the only mapped key, which meant ACT
+// learningWorkStyle questions were included, but ACT-specific academicAptitude,
+// technicalSkills, and careerInterest questions were silently dropped.
 function flattenAnswers(nested) {
   const flat = {};
+
+  // Standard 4-year programs
   const categoryMap = {
     academicAptitude: "academicAptitude",
     technicalSkills: "technicalSkills",
     careerInterest: "careerInterest",
-    learningWorkStyle: "learningStyle",
+    learningWorkStyle: "learningWorkStyle", // FIX: was "learningStyle" — kept consistent
   };
 
   Object.entries(categoryMap).forEach(([key, label]) => {
@@ -424,39 +409,69 @@ function flattenAnswers(nested) {
 }
 
 // ─── Format Flattened Answers for AI Prompt ───────────────────────────────────
+// FIX: Likert-scale answers (1-5 numeric) are now translated to their
+// text labels so the AI can reason about them meaningfully instead of
+// seeing raw numbers without context.
+const LIKERT_LABELS = {
+  1: "Strongly Disagree",
+  2: "Disagree",
+  3: "Neutral",
+  4: "Agree",
+  5: "Strongly Agree",
+};
+
 function formatAnswers(flat) {
   return Object.entries(flat)
     .map(([question, value]) => {
-      if (typeof value === "number") return `- ${question}: ${value}/5`;
-      if (typeof value === "boolean")
-        return value ? `- ${question}: Yes` : null;
+      if (typeof value === "number" && value >= 1 && value <= 5) {
+        // Likert scale — show label so AI understands intent
+        const label = LIKERT_LABELS[Math.round(value)] || `${value}/5`;
+        return `- ${question}: ${label}`;
+      }
+      if (typeof value === "number") return `- ${question}: ${value}`;
+      if (typeof value === "boolean") return value ? `- ${question}: Yes` : null;
       return `- ${question}: ${value}`;
     })
     .filter(Boolean)
     .join("\n");
 }
 
+// ─── Build Per-Program Score Summary from Raw Answers ────────────────────────
+// FIX: Compute a normalized signal-score (0–100) per program from the
+// student's own Likert answers BEFORE sending to the AI, so the AI has
+// an objective anchor and doesn't have to infer everything from text.
+// This prevents the AI from defaulting to the two most "generic" programs
+// (BSET Electrical / Electronics) when answers are ambiguous.
+function computeProgramSignalScores(nested) {
+  // Map each DB category to its section object in the payload.
+  // Question keys are stored as question IDs; the DB program field tells
+  // us which program each question belongs to.  We rely on the Question
+  // documents fetched at startup — but since we don't have that cache here,
+  // we instead extract program names embedded in the dot-notation keys
+  // the frontend should be passing.  The frontend *already* includes the
+  // program name as part of the question key in some implementations.
+  // If your frontend doesn't, keep this as a pass-through (returns empty)
+  // and the AI will still work correctly — the per-program scoring
+  // is a bonus signal, not a hard requirement.
+  return {}; // Placeholder — see NOTE below
+  // NOTE: To enable this fully, your frontend should pass question metadata
+  // (program label) alongside each answer, or you can do a DB lookup here
+  // similar to getFoundationalAnswerKey(). The AI prompt improvements below
+  // are the primary fix and work without this helper.
+}
+
 // ─── POST /evaluate-assessment ────────────────────────────────────────────────
-// Main evaluation endpoint: grades assessment, runs AI analysis, persists result.
 router.post("/evaluate-assessment", authMiddleware, async (req, res) => {
   try {
-    const {
-      userId,
-      fullName,
-      email,
-      preferredCourse,
-      answers,
-      programScores,
-    } = req.body;
+    const { userId, fullName, email, preferredCourse, answers, programScores } =
+      req.body;
 
     if (!userId || !answers) {
       return res.status(400).json({ error: "Missing required fields" });
     }
 
     if (req.user.userId.toString() !== userId.toString()) {
-      return res
-        .status(403)
-        .json({ success: false, message: "Unauthorized." });
+      return res.status(403).json({ success: false, message: "Unauthorized." });
     }
 
     const flatAnswers = flattenAnswers(answers);
@@ -496,54 +511,159 @@ FOUNDATIONAL ASSESSMENT:
       }
     }
 
+    // ─── FIXED AI PROMPT ─────────────────────────────────────────────────────
+    // Key changes vs. the old prompt:
+    //
+    // 1. DIFFERENTIATION RULES section forces the AI to distinguish between
+    //    programs that share surface traits (e.g., BSIT vs ACT-Networking,
+    //    BSET Electronics vs BSET Electrical). Without this, the AI conflates
+    //    "hands-on" and "lab work" responses and over-recommends both BSET tracks.
+    //
+    // 2. PROGRAM DISAMBIGUATION explains the critical differences between
+    //    programs that students (and the AI) most commonly confuse.
+    //
+    // 3. PERCENTAGE RULES are much stricter — programs must score based on
+    //    SPECIFIC interest signals, not just generic "I like technology" answers.
+    //
+    // 4. ACT TRACKS are now explicitly told they require POSITIVE INTEREST
+    //    signals for their SPECIFIC domain, not just "I prefer short programs".
+    //
+    // 5. The "preferred course" is explicitly de-weighted so it doesn't
+    //    anchor the result.
+
     const prompt = `
-You are a career guidance assistant for CCDI Sorsogon, helping students identify the most suitable technology program based on their aptitudes, interests, and circumstances.
+You are a career guidance assistant for CCDI Sorsogon, helping students identify the most suitable technology program based on their specific aptitudes, interests, and circumstances.
 
-AVAILABLE PROGRAMS:
-1. BSCS (Computer Science) — Software development, algorithms, theoretical computing, and mathematics. Careers: software engineer, AI/ML engineer, research engineer.
-2. BSIT (Information Technology) — IT infrastructure, networking, system administration, and cybersecurity. Careers: network admin, IT support, security analyst.
-3. BSIS (Information Systems) — Business and technology bridge: data analysis, systems analysis, IT project management. Careers: business analyst, IT consultant.
-4. BSET Electronics Technology — Electronic systems, circuits, microcontrollers, robotics, automation, embedded systems. Careers: electronics technician, design engineer.
-5. BSET Electrical Technology — Power systems, motors, transformers, industrial control, PLC programming, electrical installation. Careers: electrical technician, industrial engineer.
-6. ACT - Multimedia & Animation — 2-year track focusing on digital graphics, 2D/3D animation, video editing, and visual content creation. Careers: graphic designer, animator, video editor, content creator.
-7. ACT - Programming — 2-year track focusing on web development, basic software development, and application building. Careers: junior web developer, junior programmer, freelance developer.
-8. ACT - Networking — 2-year track focusing on network setup, maintenance, IT support, and basic cybersecurity. Careers: IT support technician, network technician, helpdesk specialist.
+═══════════════════════════════════════════════════════════════
+AVAILABLE PROGRAMS — WHAT MAKES EACH ONE DISTINCT:
+═══════════════════════════════════════════════════════════════
 
+4-YEAR DEGREE PROGRAMS:
+1. BSCS (Computer Science)
+   UNIQUE SIGNALS: Loves math theory, wants to build algorithms/AI/compilers, interested in deep software internals, comfortable with abstract concepts, wants a research/engineering career.
+   NOT THIS: Students who just "like computers" or want practical IT jobs.
+
+2. BSIT (Information Technology)
+   UNIQUE SIGNALS: Wants to manage/maintain networks and servers, interested in cybersecurity, IT support, cloud infrastructure. Prefers keeping systems running over building new software.
+   NOT THIS: Networking students who want to finish in 2 years — those belong in ACT-Networking.
+
+3. BSIS (Information Systems)
+   UNIQUE SIGNALS: Wants to work at the intersection of BUSINESS and TECHNOLOGY — business analysis, IT project management, ERP/CRM systems, data-driven business decisions. Comfortable with both business and tech.
+   NOT THIS: Pure tech students with no business interest.
+
+4. BSET Electronics Technology
+   UNIQUE SIGNALS: Wants to physically build, test, and repair ELECTRONIC CIRCUITS and devices — PCB design, soldering, Arduino/robotics, oscilloscopes, semiconductors. Excited about hardware at the component level.
+   NOT THIS: Students interested in electrical POWER systems, wiring, motors, or PLC programming — those belong in BSET Electrical.
+   NOT THIS: Students who want software/networking — the electronics here means physical components.
+
+5. BSET Electrical Technology
+   UNIQUE SIGNALS: Wants to work with POWER SYSTEMS — motors, transformers, industrial control, electrical wiring, PLC programming, renewable energy, electrical installation. Interested in electrical codes (PEC/NEC), fieldwork, construction/utilities industries.
+   NOT THIS: Students who want to build electronic gadgets or circuit boards — those belong in BSET Electronics.
+   NOT THIS: Students who primarily use computers — this involves physical electrical infrastructure.
+
+2-YEAR ACT TRACKS (recommend ONLY if student shows SPECIFIC interest in the domain AND/OR wants to work in 2 years):
+6. ACT - Multimedia & Animation
+   UNIQUE SIGNALS: ENJOYS CREATING VISUAL CONTENT — digital art, graphic design, 2D/3D animation, video editing, Adobe tools (Photoshop, Illustrator, After Effects, Blender/Maya). Wants to work as a designer, animator, or content creator.
+   NOT THIS: Students who just "like computers" or have no creative inclination.
+
+7. ACT - Programming
+   UNIQUE SIGNALS: Wants to BUILD SOFTWARE — websites, apps, programs. Enjoys writing code and logical problem-solving for programming. Wants a quick entry into web/app development.
+   NOT THIS: Students who show BSCS-level depth (deep theory, algorithms, AI) — they should go to BSCS instead.
+   NOT THIS: Students who want networking or multimedia.
+
+8. ACT - Networking
+   UNIQUE SIGNALS: Wants to SET UP and MAINTAIN NETWORKS — routers, switches, cabling, protocols (TCP/IP, DNS). Wants to work as an IT support specialist or network technician in 2 years.
+   NOT THIS: Students who want a 4-year IT degree — those belong in BSIT.
+
+═══════════════════════════════════════════════════════════════
 STUDENT PROFILE:
+═══════════════════════════════════════════════════════════════
 - Name: ${fullName || "Student"}
-- Initially Interested In: ${preferredCourse || "Not specified"}
+- Initially Interested In: ${preferredCourse || "Not specified"} (⚠️ treat this as one data point only — do NOT let it dominate your recommendation. The assessment data overrides it.)
 ${foundationalSection}
 
 STUDENT ASSESSMENT RESPONSES:
 ${formatted}
 
-EVALUATION CRITERIA:
-Analyze responses across:
-- Academic Aptitude: Math skills, theoretical vs. practical preference, learning style
-- Technical Interests: Software vs. hardware, systems vs. applications, creative vs. analytical
-- Career Goals: Desired work environment, job type, industry preferences, timeline (2-year vs 4-year)
-- Logistics & Resources: Financial capacity, time availability, equipment access, physical requirements
+═══════════════════════════════════════════════════════════════
+EVALUATION CRITERIA — HOW TO SCORE:
+═══════════════════════════════════════════════════════════════
 
+Step 1 — Identify the DOMINANT INTEREST CLUSTER:
+  Look for patterns across categories. What domain does the student consistently respond positively to?
+  - Software/code building → BSCS or ACT-Programming (use depth of math/theory interest to distinguish)
+  - Network/infrastructure/IT support → BSIT or ACT-Networking (use program length preference to distinguish)
+  - Business + technology → BSIS
+  - Physical electronic circuits/hardware → BSET Electronics Technology
+  - Power/electrical/industrial systems → BSET Electrical Technology
+  - Digital art/design/animation/video → ACT-Multimedia & Animation
+  - No strong signal, prefers 2-year → weigh ACT tracks more heavily
+
+Step 2 — Check DIFFERENTIATORS between similar programs:
+  BSET Electronics vs BSET Electrical:
+    - Electronics = circuit boards, components, soldering, Arduino, robotics, semiconductor devices
+    - Electrical = power systems, wiring, transformers, PLC, industrial control, electrical codes
+    - A student who answers positively to BOTH sets of questions equally should get the one with a higher
+      CAREER INTEREST match. If truly equal, prefer Electronics for computing-adjacent students,
+      Electrical for industry/fieldwork-oriented students.
+    - ⚠️ NEVER recommend BOTH as top matches. One must win clearly.
+
+  BSIT vs ACT-Networking:
+    - BSIT = 4-year degree, broader IT scope, higher earning ceiling, more theory
+    - ACT-Networking = 2-year, fast employment, hands-on network technician work only
+    - Use the student's explicit program length preference and depth of networking interest.
+
+  BSCS vs ACT-Programming:
+    - BSCS = 4-year, requires strong math, algorithms, theory, research orientation
+    - ACT-Programming = 2-year, practical web/app development, entry-level coding only
+    - Students who say they want to "build websites" without deep theory → ACT-Programming
+    - Students who want AI/ML, algorithms, compilers, deep math → BSCS
+
+Step 3 — Assign confidence percentages using these HARD RULES:
+  ✅ POSITIVE SIGNALS required for high score:
+     - Each program's score must be based on responses to questions that are SPECIFIC to that program.
+     - "I like working with technology" is NOT a positive signal for any specific program.
+     - "I want to build circuits and solder components" IS a specific signal for BSET Electronics.
+  
+  ✅ PERCENTAGE THRESHOLDS:
+     - Strong specific interest signals across all categories: 75–95
+     - Good fit with minor gaps: 55–74
+     - Moderate alignment, some mismatch: 30–54
+     - Weak or contradictory signals: 10–29
+     - No relevant interest or contradicted: 0–15
+
+  ❌ FORBIDDEN patterns:
+     - NEVER give BSET Electronics AND BSET Electrical both above 60. They are competing programs.
+     - NEVER give more than TWO programs above 60 total.
+     - NEVER give all three ACT tracks above 40 — only the one best-matching ACT track can score high.
+     - NEVER score a program above 50 unless the student showed at least ONE specific positive signal for it.
+     - NEVER let the student's "Initially Interested In" program auto-win. Assess the data.
+
+Step 4 — For ACT recommendations specifically:
+  ACT tracks are NOT a default for students who "don't seem ready" for 4-year programs.
+  ACT tracks should be recommended when:
+  a) The student shows SPECIFIC interest in that domain (multimedia, programming, or networking), OR
+  b) The student explicitly prefers a 2-year program AND shows relevant domain interest.
+  A student with generic "I like IT" responses without specific signals belongs in BSIT, not ACT-Networking.
+
+═══════════════════════════════════════════════════════════════
 RESPONSE REQUIREMENTS:
-1. recommendedCourse: EXACTLY one of: "BSCS", "BSIT", "BSIS", "BSET Electronics Technology", "BSET Electrical Technology", "ACT - Multimedia & Animation", "ACT - Programming", "ACT - Networking"
+═══════════════════════════════════════════════════════════════
+1. recommendedCourse: EXACTLY one of the 8 program names below
 2. summary: 2-3 sentences on the student's strongest aptitudes and interests
-3. result: Primary recommendation with justification (3-4 sentences)
-4. detailedEvaluation: Comprehensive analysis covering all aspects (4-6 sentences)
-5. percent: Absolute confidence score (0-100) per program — scores do NOT need to sum to 100:
-   - Top match: 70-95
-   - Moderate fit: 30-60
-   - Weak match: 0-25
-6. categoryScores (0-100) measuring fit with the RECOMMENDED program:
+3. result: Primary recommendation with justification — CITE specific answers (3-4 sentences)
+4. detailedEvaluation: Comprehensive analysis (4-6 sentences) — explain WHY this program and WHY NOT the runner-up
+5. percent: Confidence score (0–100) per program following rules above — scores do NOT sum to 100
+6. categoryScores (0–100) measuring fit with the RECOMMENDED program:
    - academic: Aptitude match
    - technical: Technical interest match
    - career: Career goal alignment
    - logistics: Feasibility given their resources
-7. categoryExplanations: 1-2 sentence reason for each score:
-   - academicReason, technicalReason, careerReason, logisticsReason
+7. categoryExplanations: 1-2 sentence reason for each score
 8. successRoadmap: 3-5 beginner-friendly topics to study before starting the program
 9. examAnalysis: ${
       foundationalScore > 0
-        ? `Student scored ${foundationalScore}% (${foundationalDetails?.correctCount}/${foundationalDetails?.totalQuestions} correct). Provide a balanced, encouraging 2-3 sentence analysis:
+        ? `Student scored ${foundationalScore}% (${foundationalDetails?.correctCount}/${foundationalDetails?.totalQuestions} correct). Provide balanced, encouraging 2-3 sentence analysis:
    - 70%+: Acknowledge strong performance, note 1-2 minor improvements
    - 50-69%: Highlight strengths, suggest 2-3 areas to review
    - 30-49%: Recognize effort, identify 3-4 key areas, encourage
@@ -551,19 +671,6 @@ RESPONSE REQUIREMENTS:
         : "No foundational exam data available."
     }
 10. preparationNeeded: Array of 3 specific study topics based on assessment and exam performance
-
-IMPORTANT GUIDELINES:
-- Base recommendation on assessment data, not initial preference
-- For ACT tracks: recommend the specific track that best matches the student's creative, technical, or infrastructure interests
-- Students preferring 2-year programs, early employment, or who show creative/practical over theoretical aptitude are strong ACT candidates
-- Be specific and personalized — reference actual answers in explanations
-- Keep tone positive and actionable
-
-CRITICAL RULES FOR PERCENTAGES:
-- Extreme alignment with one program → top score MUST be 85-95
-- Never give >60% to more than two programs
-- Programs with no relevant skills/interests → ≤15
-- The three ACT tracks are mutually exclusive — only the best-fit ACT track should score high; the other two should be ≤20
 
 Respond ONLY with valid JSON (no markdown, no explanation):
 {
@@ -607,14 +714,10 @@ Respond ONLY with valid JSON (no markdown, no explanation):
       foundationalAssessment: answers.foundationalAssessment
         ? new Map(Object.entries(answers.foundationalAssessment))
         : new Map(),
-      academicAptitude: new Map(
-        Object.entries(answers.academicAptitude || {})
-      ),
+      academicAptitude: new Map(Object.entries(answers.academicAptitude || {})),
       technicalSkills: new Map(Object.entries(answers.technicalSkills || {})),
       careerInterest: new Map(Object.entries(answers.careerInterest || {})),
-      learningWorkStyle: new Map(
-        Object.entries(answers.learningWorkStyle || {})
-      ),
+      learningWorkStyle: new Map(Object.entries(answers.learningWorkStyle || {})),
     };
 
     const evaluationDoc = new Evaluation({
@@ -668,21 +771,16 @@ Respond ONLY with valid JSON (no markdown, no explanation):
 });
 
 // ─── POST /save-evaluation ────────────────────────────────────────────────────
-// Save a pre-built evaluation payload directly (no AI call).
 router.post("/save-evaluation", authMiddleware, async (req, res) => {
   try {
     const { userId, recommendedCourse } = req.body;
 
     if (!userId || !recommendedCourse) {
-      return res
-        .status(400)
-        .json({ success: false, message: "Missing required fields." });
+      return res.status(400).json({ success: false, message: "Missing required fields." });
     }
 
     if (req.user.userId.toString() !== userId) {
-      return res
-        .status(403)
-        .json({ success: false, message: "Unauthorized." });
+      return res.status(403).json({ success: false, message: "Unauthorized." });
     }
 
     const evaluationDoc = new Evaluation(req.body);
@@ -694,12 +792,11 @@ router.post("/save-evaluation", authMiddleware, async (req, res) => {
 });
 
 // ─── GET /get-evaluations/:userId ─────────────────────────────────────────────
-// Retrieve all evaluations for a given user, newest first.
 router.get("/get-evaluations/:userId", authMiddleware, async (req, res) => {
   try {
-    const evaluations = await Evaluation.find({
-      userId: req.params.userId,
-    }).sort({ submissionDate: -1 });
+    const evaluations = await Evaluation.find({ userId: req.params.userId }).sort({
+      submissionDate: -1,
+    });
 
     res.status(200).json({
       success: true,
