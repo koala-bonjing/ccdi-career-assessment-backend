@@ -40,7 +40,6 @@ app.get("/", (req, res) => {
   });
 });
 
-// ✅ API Routes - Each mounted ONCE with clear paths
 app.use("/api/auth", authRoutes);
 app.use("/api/admin/auth", adminRoutes);
 app.use("/api/questions", questionRoutes);
