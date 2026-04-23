@@ -649,9 +649,9 @@ Step 4 — For ACT recommendations specifically:
 ═══════════════════════════════════════════════════════════════
 RESPONSE REQUIREMENTS:
 ═══════════════════════════════════════════════════════════════
-1. recommendedCourse: EXACTLY one of the 8 program names below
+1. recommendedCourse: EXACTLY one of the 8 program names below. Use the full program name like Bachelor of Science in Computer Science (BSCS) or ACT - Multimedia & Animation. Do NOT use abbreviations or partial names.
 2. summary: 2-3 sentences on the student's strongest aptitudes and interests
-3. result: Primary recommendation with justification — CITE specific answers (3-4 sentences)
+3. result: Primary recommendation with justification — CITE specific answers (3-4 sentences), Don't use (1/5) metrics.
 4. detailedEvaluation: Comprehensive analysis (4-6 sentences) — explain WHY this program and WHY NOT the runner-up
 5. percent: Confidence score (0–100) per program following rules above — scores do NOT sum to 100
 6. categoryScores (0–100) measuring fit with the RECOMMENDED program:
