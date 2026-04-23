@@ -413,11 +413,11 @@ function flattenAnswers(nested) {
 // text labels so the AI can reason about them meaningfully instead of
 // seeing raw numbers without context.
 const LIKERT_LABELS = {
-  1: "Strongly Disagree",
-  2: "Disagree",
+  1: "Strongly Agree",
+  2: "Agree",
   3: "Neutral",
-  4: "Agree",
-  5: "Strongly Agree",
+  4: "Disagree",
+  5: "Strongly Disagree",
 };
 
 function formatAnswers(flat) {
