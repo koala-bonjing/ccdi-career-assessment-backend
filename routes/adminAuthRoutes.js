@@ -18,24 +18,37 @@ router.post("/login", async (req, res) => {
     const { email, password } = req.body;
 
     if (!email || !password) {
-      return res.status(400).json({ success: false, message: "Email and password are required." });
+      return res
+        .status(400)
+        .json({ success: false, message: "Email and password are required." });
     }
 
-    const admin = await Admin.findOne({ email: email.toLowerCase() }).select("+totpSecret");
+    const admin = await Admin.findOne({ email: email.toLowerCase() }).select(
+      "+totpSecret",
+    );
 
     if (!admin || !admin.isActive) {
-      return res.status(401).json({ success: false, message: "Invalid credentials." });
+      return res
+        .status(401)
+        .json({ success: false, message: "Invalid credentials." });
     }
 
     if (admin.isLocked()) {
       const minutesLeft = Math.ceil((admin.lockedUntil - new Date()) / 60000);
-      return res.status(423).json({ success: false, message: `Account locked. Try again in ${minutesLeft} minute(s).` });
+      return res
+        .status(423)
+        .json({
+          success: false,
+          message: `Account locked. Try again in ${minutesLeft} minute(s).`,
+        });
     }
 
     const passwordOk = await admin.correctPassword(password);
     if (!passwordOk) {
       await admin.recordFailedLogin();
-      return res.status(401).json({ success: false, message: "Invalid credentials." });
+      return res
+        .status(401)
+        .json({ success: false, message: "Invalid credentials." });
     }
 
     if (admin.totpEnabled) {
@@ -79,27 +92,35 @@ router.post("/verify-totp", async (req, res) => {
     const { tempToken, totpCode } = req.body;
 
     if (!tempToken || !totpCode) {
-      return res.status(400).json({ success: false, message: "Token and code are required." });
+      return res
+        .status(400)
+        .json({ success: false, message: "Token and code are required." });
     }
 
     let decoded;
     try {
       decoded = require("jsonwebtoken").verify(
         tempToken,
-        process.env.ADMIN_JWT_SECRET || "fallback_secret_for_development"
+        process.env.ADMIN_JWT_SECRET || "fallback_secret_for_development",
       );
     } catch {
-      return res.status(401).json({ success: false, message: "Invalid or expired session." });
+      return res
+        .status(401)
+        .json({ success: false, message: "Invalid or expired session." });
     }
 
     if (decoded.role !== "pending_admin") {
-      return res.status(401).json({ success: false, message: "Invalid session." });
+      return res
+        .status(401)
+        .json({ success: false, message: "Invalid session." });
     }
 
     const admin = await Admin.findById(decoded.userId).select("+totpSecret");
 
     if (!admin || !admin.isActive || !admin.totpEnabled || !admin.totpSecret) {
-      return res.status(401).json({ success: false, message: "Invalid session." });
+      return res
+        .status(401)
+        .json({ success: false, message: "Invalid session." });
     }
 
     const isValid = authenticator.verify({
@@ -109,7 +130,9 @@ router.post("/verify-totp", async (req, res) => {
 
     if (!isValid) {
       await admin.recordFailedLogin();
-      return res.status(401).json({ success: false, message: "Invalid authenticator code." });
+      return res
+        .status(401)
+        .json({ success: false, message: "Invalid authenticator code." });
     }
 
     await admin.recordSuccessfulLogin(req.ip);
@@ -140,11 +163,17 @@ router.post("/setup-totp", requireAdmin, async (req, res) => {
     const admin = await Admin.findById(req.admin.userId).select("+totpSecret");
 
     if (admin.totpEnabled) {
-      return res.status(400).json({ success: false, message: "2FA is already enabled." });
+      return res
+        .status(400)
+        .json({ success: false, message: "2FA is already enabled." });
     }
 
     const secret = authenticator.generateSecret();
-    const otpAuthUrl = authenticator.keyuri(admin.email, "CCDI Sorsogon Admin", secret);
+    const otpAuthUrl = authenticator.keyuri(
+      admin.email,
+      "CCDI Sorsogon Admin",
+      secret,
+    );
     const qrCode = await qrcode.toDataURL(otpAuthUrl);
 
     admin.totpSecret = secret;
@@ -162,40 +191,63 @@ router.post("/setup-totp", requireAdmin, async (req, res) => {
   }
 });
 
-// ─────────────────────────────────────────────────────────────
 // POST /api/admin/auth/confirm-totp
-// ─────────────────────────────────────────────────────────────
 router.post("/confirm-totp", requireAdmin, async (req, res) => {
   try {
     const { totpCode } = req.body;
-
     if (!totpCode) {
-      return res.status(400).json({ success: false, message: "Code is required." });
+      return res
+        .status(400)
+        .json({ success: false, message: "Code is required." });
     }
 
-    const admin = await Admin.findById(req.admin.userId).select("+totpSecret");
+    const admin = await Admin.findById(req.admin.userId).select(
+      "+totpSecret +pendingTotpSecret",
+    );
 
-    if (!admin.totpSecret) {
-      return res.status(400).json({ success: false, message: "Call /setup-totp first." });
+    if (!admin.pendingTotpSecret) {
+      return res
+        .status(400)
+        .json({ success: false, message: "Call /setup-totp first." });
     }
-
     if (admin.totpEnabled) {
-      return res.status(400).json({ success: false, message: "2FA is already enabled." });
+      return res
+        .status(400)
+        .json({ success: false, message: "2FA already enabled." });
     }
 
     const isValid = authenticator.verify({
       token: totpCode.replace(/\s/g, ""),
-      secret: admin.totpSecret,
+      secret: admin.pendingTotpSecret,
     });
 
     if (!isValid) {
-      return res.status(401).json({ success: false, message: "Invalid code. Try again." });
+      return res
+        .status(401)
+        .json({ success: false, message: "Invalid code. Try again." });
     }
 
+    admin.totpSecret = admin.pendingTotpSecret;
+    admin.pendingTotpSecret = undefined;
     admin.totpEnabled = true;
     await admin.save();
 
-    res.status(200).json({ success: true, message: "2FA enabled successfully." });
+    // ✅ Issue a fresh full token now that setup is complete
+    const token = generateAdminToken(admin._id, admin.email, admin.role);
+
+    res.status(200).json({
+      success: true,
+      message: "2FA enabled successfully.",
+      token, // ← new
+      admin: {
+        // ← new
+        id: admin._id,
+        fullName: admin.fullName,
+        email: admin.email,
+        role: admin.role,
+        lastLoginAt: admin.lastLoginAt,
+      },
+    });
   } catch (error) {
     console.error("Confirm TOTP error:", error);
     res.status(500).json({ success: false, message: "Server error." });
