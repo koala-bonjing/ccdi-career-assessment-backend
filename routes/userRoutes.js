@@ -47,7 +47,7 @@ router.get("/get-evaluations/:userId", requireAdmin, async (req, res) => {
 router.put("/:id", requireAdmin, async (req, res) => {
   try {
     const { id } = req.params;
-    const { name, email } = req.body;
+    const { fullName, email } = req.body;
 
     if (!id.match(/^[0-9a-fA-F]{24}$/)) {
       return res
@@ -55,15 +55,15 @@ router.put("/:id", requireAdmin, async (req, res) => {
         .json({ success: false, message: "Invalid user ID" });
     }
 
-    if (!name && !email) {
+    if (!fullName && !email) {
       return res.status(400).json({
         success: false,
-        message: "At least one field (name or email) is required",
+        message: "At least one field (fullName or email) is required",
       });
     }
 
     const updateData = {};
-    if (name) updateData.name = name;
+    if (fullName) updateData.fullName = fullName;
     if (email) updateData.email = email;
     updateData.updatedAt = new Date();
 
@@ -80,7 +80,7 @@ router.put("/:id", requireAdmin, async (req, res) => {
     }
 
     const evaluationUpdate = {};
-    if (name) evaluationUpdate.userName = name;
+    if (fullName) evaluationUpdate.userName = fullName;
     if (email) evaluationUpdate.userEmail = email;
     await Evaluation.updateMany({ userId: id }, { $set: evaluationUpdate });
 

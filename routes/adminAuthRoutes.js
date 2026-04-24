@@ -35,12 +35,10 @@ router.post("/login", async (req, res) => {
 
     if (admin.isLocked()) {
       const minutesLeft = Math.ceil((admin.lockedUntil - new Date()) / 60000);
-      return res
-        .status(423)
-        .json({
-          success: false,
-          message: `Account locked. Try again in ${minutesLeft} minute(s).`,
-        });
+      return res.status(423).json({
+        success: false,
+        message: `Account locked. Try again in ${minutesLeft} minute(s).`,
+      });
     }
 
     const passwordOk = await admin.correctPassword(password);
@@ -176,7 +174,7 @@ router.post("/setup-totp", requireAdmin, async (req, res) => {
     );
     const qrCode = await qrcode.toDataURL(otpAuthUrl);
 
-    admin.totpSecret = secret;
+    admin.pendingTotpSecret = secret;
     await admin.save();
 
     res.status(200).json({
