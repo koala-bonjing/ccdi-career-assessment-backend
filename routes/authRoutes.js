@@ -3,7 +3,10 @@ const express = require("express");
 const crypto = require("crypto");
 const router = express.Router();
 const User = require("../models/User");
-const { sendVerificationCode, sendPasswordResetEmail } = require("../utils/emailServices");
+const {
+  sendVerificationCode,
+  sendPasswordResetEmail,
+} = require("../utils/emailServices");
 const { generateToken } = require("../utils/authMiddleware");
 
 // Generate random 6-digit code
@@ -12,78 +15,76 @@ const generateVerificationCode = () => {
 };
 
 // Check if email already exists
-router.post('/check-email', async (req, res) => {
+router.post("/check-email", async (req, res) => {
   try {
     const { email } = req.body;
-    
+
     if (!email) {
-      return res.status(400).json({ 
-        exists: false, 
-        message: 'Email is required' 
+      return res.status(400).json({
+        exists: false,
+        message: "Email is required",
       });
     }
 
     // Only flag as taken if the account is fully verified
     const existingUser = await User.findOne({ email: email.toLowerCase() });
-    
+
     if (existingUser && existingUser.isVerified) {
-      return res.status(200).json({ 
-        exists: true, 
-        message: 'Email is already registered' 
+      return res.status(200).json({
+        exists: true,
+        message: "Email is already registered",
       });
     }
-    
-    return res.status(200).json({ 
-      exists: false, 
-      message: 'Email is available' 
+
+    return res.status(200).json({
+      exists: false,
+      message: "Email is available",
     });
-    
   } catch (error) {
-    console.error('Check email error:', error);
-    return res.status(500).json({ 
-      exists: false, 
-      message: 'Error checking email availability' 
+    console.error("Check email error:", error);
+    return res.status(500).json({
+      exists: false,
+      message: "Error checking email availability",
     });
   }
 });
 
 // Check if full name already exists
-router.post('/check-name', async (req, res) => {
+router.post("/check-name", async (req, res) => {
   try {
     const { fullName } = req.body;
-    
+
     if (!fullName) {
-      return res.status(400).json({ 
-        exists: false, 
-        message: 'Name is required' 
+      return res.status(400).json({
+        exists: false,
+        message: "Name is required",
       });
     }
 
     // Normalize the name (trim and convert to lowercase for comparison)
     const normalizedName = fullName.trim().toLowerCase();
-    
+
     // Only flag as taken if the account is fully verified
-    const existingUser = await User.findOne({ 
-      fullName: { $regex: new RegExp(`^${normalizedName}$`, 'i') }
+    const existingUser = await User.findOne({
+      fullName: { $regex: new RegExp(`^${normalizedName}$`, "i") },
     });
-    
+
     if (existingUser && existingUser.isVerified) {
-      return res.status(200).json({ 
-        exists: true, 
-        message: 'This name is already registered' 
+      return res.status(200).json({
+        exists: true,
+        message: "This name is already registered",
       });
     }
-    
-    return res.status(200).json({ 
-      exists: false, 
-      message: 'Name is available' 
+
+    return res.status(200).json({
+      exists: false,
+      message: "Name is available",
     });
-    
   } catch (error) {
-    console.error('Check name error:', error);
-    return res.status(500).json({ 
-      exists: false, 
-      message: 'Error checking name availability' 
+    console.error("Check name error:", error);
+    return res.status(500).json({
+      exists: false,
+      message: "Error checking name availability",
     });
   }
 });
@@ -91,31 +92,40 @@ router.post('/check-name', async (req, res) => {
 // Sign up - Step 1: Create user and send verification code
 router.post("/signup", async (req, res) => {
   try {
-    const { fullName, email, password, preferredCourse, agreeToTerms } = req.body;
-    
+    const {
+      fullName,
+      email,
+      password,
+      preferredCourse,
+      agreeToTerms,
+      address,
+      school,
+    } = req.body;
+
     // Validate required fields
     if (!fullName || !email || !password) {
-      return res.status(400).json({ 
-        message: 'Full name, email, and password are required' 
+      return res.status(400).json({
+        message: "Full name, email, and password are required",
       });
     }
 
     if (!agreeToTerms) {
-      return res.status(400).json({ 
-        message: 'You must agree to the Terms and Conditions' 
+      return res.status(400).json({
+        message: "You must agree to the Terms and Conditions",
       });
     }
 
     const normalizedEmail = email.toLowerCase();
     const normalizedName = fullName.trim().toLowerCase();
-    
+
     // Check if email already exists
     const existingEmail = await User.findOne({ email: normalizedEmail });
     if (existingEmail) {
       // If account is fully verified, block re-registration
       if (existingEmail.isVerified) {
-        return res.status(400).json({ 
-          message: 'This email is already registered. Please use a different email or sign in.' 
+        return res.status(400).json({
+          message:
+            "This email is already registered. Please use a different email or sign in.",
         });
       }
 
@@ -123,35 +133,54 @@ router.post("/signup", async (req, res) => {
       // Refresh their verification code and re-send the email
       const verificationCode = generateVerificationCode();
       existingEmail.verificationCode = verificationCode;
-      existingEmail.verificationCodeExpires = new Date(Date.now() + 10 * 60 * 1000);
+      existingEmail.verificationCodeExpires = new Date(
+        Date.now() + 10 * 60 * 1000,
+      );
       // Update password in case the user typed a different one this time
       existingEmail.password = password;
-      existingEmail.preferredCourse = preferredCourse || existingEmail.preferredCourse;
+      existingEmail.preferredCourse =
+        preferredCourse || existingEmail.preferredCourse;
+      existingEmail.address = address?.trim() || existingEmail.address;
+      existingEmail.school = school?.trim() || existingEmail.school;
       await existingEmail.save();
 
-      const emailSent = await sendVerificationCode(normalizedEmail, existingEmail.fullName, verificationCode);
+      const emailSent = await sendVerificationCode(
+        normalizedEmail,
+        existingEmail.fullName,
+        verificationCode,
+      );
       if (!emailSent) {
-        return res.status(500).json({ message: "Failed to send verification email. Please try again." });
+        return res
+          .status(500)
+          .json({
+            message: "Failed to send verification email. Please try again.",
+          });
       }
 
       return res.status(200).json({
         success: true,
         pendingVerification: true,
-        message: "📧 A new verification code has been sent to your email. Please check your inbox.",
-        user: { id: existingEmail._id, fullName: existingEmail.fullName, email: existingEmail.email },
+        message:
+          "📧 A new verification code has been sent to your email. Please check your inbox.",
+        user: {
+          id: existingEmail._id,
+          fullName: existingEmail.fullName,
+          email: existingEmail.email,
+        },
       });
     }
-    
+
     // Check if name already exists (only block if verified)
-    const existingName = await User.findOne({ 
-      fullName: { $regex: new RegExp(`^${normalizedName}$`, 'i') }
+    const existingName = await User.findOne({
+      fullName: { $regex: new RegExp(`^${normalizedName}$`, "i") },
     });
     if (existingName && existingName.isVerified) {
-      return res.status(400).json({ 
-        message: 'This name is already registered. Please use your full legal name or a variation.' 
+      return res.status(400).json({
+        message:
+          "This name is already registered. Please use your full legal name or a variation.",
       });
     }
-    
+
     // Generate verification code
     const verificationCode = generateVerificationCode();
     const verificationCodeExpires = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
@@ -162,13 +191,19 @@ router.post("/signup", async (req, res) => {
       email: normalizedEmail,
       password,
       preferredCourse: preferredCourse || "Undecided",
+      address: address ? address.trim() : null,
+      school: school ? school.trim() : null,
       verificationCode,
       verificationCodeExpires,
       isVerified: false,
     });
 
     // Send verification email
-    const emailSent = await sendVerificationCode(normalizedEmail, fullName, verificationCode);
+    const emailSent = await sendVerificationCode(
+      normalizedEmail,
+      fullName,
+      verificationCode,
+    );
 
     if (!emailSent) {
       // Clean up the created user if email sending fails
@@ -180,18 +215,18 @@ router.post("/signup", async (req, res) => {
 
     res.status(201).json({
       success: true,
-      message: "📧 Verification code sent to your email. Please check your inbox.",
+      message:
+        "📧 Verification code sent to your email. Please check your inbox.",
       user: {
         id: newUser._id,
         fullName: newUser.fullName,
         email: newUser.email,
       },
     });
-    
   } catch (error) {
-    console.error('Signup error:', error);
-    return res.status(500).json({ 
-      message: 'Error creating account. Please try again.' 
+    console.error("Signup error:", error);
+    return res.status(500).json({
+      message: "Error creating account. Please try again.",
     });
   }
 });
@@ -403,7 +438,8 @@ router.post("/forgot-password", async (req, res) => {
     if (!user) {
       // For security, don't reveal if email exists or not
       return res.json({
-        message: "If an account exists with this email, you will receive a password reset code shortly.",
+        message:
+          "If an account exists with this email, you will receive a password reset code shortly.",
       });
     }
 
@@ -427,7 +463,7 @@ router.post("/forgot-password", async (req, res) => {
     const emailSent = await sendPasswordResetEmail(
       email,
       user.fullName,
-      resetCode
+      resetCode,
     );
 
     if (!emailSent) {
@@ -437,7 +473,8 @@ router.post("/forgot-password", async (req, res) => {
     }
 
     res.json({
-      message: "🔐 Password reset code sent to your email. Please check your inbox.",
+      message:
+        "🔐 Password reset code sent to your email. Please check your inbox.",
     });
   } catch (error) {
     console.error("Forgot password error:", error);
@@ -542,7 +579,8 @@ router.post("/reset-password", async (req, res) => {
     await user.save();
 
     res.json({
-      message: "✅ Password reset successfully! You can now log in with your new password.",
+      message:
+        "✅ Password reset successfully! You can now log in with your new password.",
     });
   } catch (error) {
     console.error("Reset password error:", error);
@@ -568,7 +606,8 @@ router.post("/resend-reset-code", async (req, res) => {
     if (!user) {
       // For security, don't reveal if email exists
       return res.json({
-        message: "If an account exists with this email, you will receive a new reset code shortly.",
+        message:
+          "If an account exists with this email, you will receive a new reset code shortly.",
       });
     }
 
@@ -584,7 +623,7 @@ router.post("/resend-reset-code", async (req, res) => {
     const emailSent = await sendPasswordResetEmail(
       email,
       user.fullName,
-      resetCode
+      resetCode,
     );
 
     if (!emailSent) {

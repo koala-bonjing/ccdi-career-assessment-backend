@@ -65,6 +65,8 @@ router.put("/:id", requireAdmin, async (req, res) => {
     const updateData = {};
     if (fullName) updateData.fullName = fullName;
     if (email) updateData.email = email;
+    if (req.body.address !== undefined) updateData.address = req.body.address;
+    if (req.body.school !== undefined) updateData.school = req.body.school;
     updateData.updatedAt = new Date();
 
     const updatedUser = await User.findByIdAndUpdate(

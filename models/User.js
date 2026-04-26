@@ -36,6 +36,16 @@ const userSchema = new mongoose.Schema(
       ],
       default: "Undecided",
     },
+    address: {
+      type: String,
+      trim: true,
+      default: null,
+    },
+    school: {
+      type: String,
+      trim: true,
+      default: null,
+    },
     isVerified: {
       type: Boolean,
       default: false,
