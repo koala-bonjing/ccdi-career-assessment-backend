@@ -39,11 +39,14 @@ const rotator = new ApiKeyRotator(
     process.env.GEMINI_API_KEY_6,
     process.env.GEMINI_API_KEY_7,
   ],
-  3
+  3,
 );
 
 // ─── Gemini Client Factory ────────────────────────────────────────────────────
-function createGeminiModel(modelName = "gemini-3-flash-preview", useJson = true) {
+function createGeminiModel(
+  modelName = "gemini-3-flash-preview",
+  useJson = true,
+) {
   const apiKey = rotator.next();
   const genAI = new GoogleGenerativeAI(apiKey);
   return genAI.getGenerativeModel({
@@ -83,7 +86,9 @@ async function getFoundationalAnswerKey() {
       text: q.questionText,
       questionType: q.questionType,
       correctAnswer: q.correctAnswer || "",
-      scoringRubric: q.scoringRubric ? Object.fromEntries(q.scoringRubric) : null,
+      scoringRubric: q.scoringRubric
+        ? Object.fromEntries(q.scoringRubric)
+        : null,
       subCategory: q.subCategory || "general",
       weight: q.weight || 1,
       options: q.options || [],
@@ -105,7 +110,7 @@ QUESTION ${idx + 1}:
 Question Text: ${q.questionText}
 Expected Answer: ${q.correctAnswer}
 Student's Answer: ${q.studentAnswer}
-Max Points: ${q.weight}`
+Max Points: ${q.weight}`,
     )
     .join("\n---\n");
 
@@ -140,7 +145,8 @@ Respond ONLY with a valid JSON array (one object per question, in order):
       questionIndex: idx,
       pointsAwarded: subjectiveQuestions[idx].weight * 0.5,
       percentageAwarded: 50,
-      reasoning: "AI grading unavailable — partial credit awarded automatically.",
+      reasoning:
+        "AI grading unavailable — partial credit awarded automatically.",
     }));
   }
 }
@@ -222,7 +228,8 @@ async function calculateFoundationalScore(studentAnswers) {
         }
       } else {
         earnedPoints = q.weight * 0.5;
-        gradingReasoning = "Self-assessment: Partial credit (no rubric defined)";
+        gradingReasoning =
+          "Self-assessment: Partial credit (no rubric defined)";
       }
       if (isCorrect) correctCount++;
     } else if (q.questionType === "open_ended") {
@@ -249,7 +256,9 @@ async function calculateFoundationalScore(studentAnswers) {
       questionText: q.text,
       studentAnswer: studentAnswer || "Not Answered",
       correctAnswer:
-        q.questionType === "self_assessment" ? "[Self-Assessment]" : q.correctAnswer,
+        q.questionType === "self_assessment"
+          ? "[Self-Assessment]"
+          : q.correctAnswer,
       isCorrect,
       weight: q.weight,
       earnedPoints,
@@ -263,7 +272,9 @@ async function calculateFoundationalScore(studentAnswers) {
   let subjectiveGradingDetails = [];
 
   if (subjectiveQuestionsToGrade.length > 0) {
-    const gradingResults = await gradeAllSubjectiveAnswers(subjectiveQuestionsToGrade);
+    const gradingResults = await gradeAllSubjectiveAnswers(
+      subjectiveQuestionsToGrade,
+    );
     gradingResults.forEach((grading) => {
       const q = subjectiveQuestionsToGrade[grading.questionIndex];
       const earnedPoints = Math.min(grading.pointsAwarded, q.weight);
@@ -336,9 +347,16 @@ async function analyzePrerequisites(foundationalDetails) {
       ? targetSubCategories
       : [targetSubCategories];
     const catQuestions = results.filter((r) => targets.includes(r.subCategory));
-    if (catQuestions.length === 0) return Math.round(foundationalDetails.score / 20);
-    const totalPossibleWeight = catQuestions.reduce((sum, q) => sum + (q.weight || 1), 0);
-    const totalEarnedWeight = catQuestions.reduce((sum, q) => sum + (q.earnedPoints || 0), 0);
+    if (catQuestions.length === 0)
+      return Math.round(foundationalDetails.score / 20);
+    const totalPossibleWeight = catQuestions.reduce(
+      (sum, q) => sum + (q.weight || 1),
+      0,
+    );
+    const totalEarnedWeight = catQuestions.reduce(
+      (sum, q) => sum + (q.earnedPoints || 0),
+      0,
+    );
     return Math.round((totalEarnedWeight / totalPossibleWeight) * 5);
   };
 
@@ -351,7 +369,9 @@ async function analyzePrerequisites(foundationalDetails) {
   const recommendations = [];
 
   if (prereqScore < 3) {
-    warnings.push("Basic skills (math, English, computer literacy) need reinforcement");
+    warnings.push(
+      "Basic skills (math, English, computer literacy) need reinforcement",
+    );
     recommendations.push("Practice basic math, English, and computer skills");
   }
   if (studyScore < 3) {
@@ -428,7 +448,12 @@ async function formatAnswers(nested, textToProgram) {
     "ACT - Networking",
   ];
 
-  const categories = ["academicAptitude", "technicalSkills", "careerInterest", "learningWorkStyle"];
+  const categories = [
+    "academicAptitude",
+    "technicalSkills",
+    "careerInterest",
+    "learningWorkStyle",
+  ];
 
   categories.forEach((category) => {
     const section = nested[category];
@@ -492,7 +517,7 @@ router.post("/evaluate-assessment", authMiddleware, async (req, res) => {
       Object.keys(answers.foundationalAssessment).length > 0
     ) {
       foundationalDetails = await calculateFoundationalScore(
-        answers.foundationalAssessment
+        answers.foundationalAssessment,
       );
       prereqAnalysis = await analyzePrerequisites(foundationalDetails);
       foundationalScore = foundationalDetails.score;
@@ -604,10 +629,10 @@ RESPOND with valid JSON only (no markdown):
   },
   "successRoadmap": "3-5 beginner-friendly topics to study before starting the program",
   "examAnalysis": "${
-      foundationalScore > 0
-        ? `Student scored ${foundationalScore}% (${foundationalDetails?.correctCount}/${foundationalDetails?.totalQuestions} correct). Write 2-3 encouraging sentences. 70%+=strong performance; 50-69%=highlight strengths+suggest review; 30-49%=recognize effort+identify gaps; below 30%=supportive+structured review needed.`
-        : "No foundational exam data available."
-    }",
+    foundationalScore > 0
+      ? `Student scored ${foundationalScore}% (${foundationalDetails?.correctCount}/${foundationalDetails?.totalQuestions} correct). Write 2-3 encouraging sentences. 70%+=strong performance; 50-69%=highlight strengths+suggest review; 30-49%=recognize effort+identify gaps; below 30%=supportive+structured review needed.`
+      : "No foundational exam data available."
+  }",
   "preparationNeeded": ["topic 1", "topic 2", "topic 3"]
 }`;
 
@@ -622,13 +647,17 @@ RESPOND with valid JSON only (no markdown):
       academicAptitude: new Map(Object.entries(answers.academicAptitude || {})),
       technicalSkills: new Map(Object.entries(answers.technicalSkills || {})),
       careerInterest: new Map(Object.entries(answers.careerInterest || {})),
-      learningWorkStyle: new Map(Object.entries(answers.learningWorkStyle || {})),
+      learningWorkStyle: new Map(
+        Object.entries(answers.learningWorkStyle || {}),
+      ),
     };
 
     const evaluationDoc = new Evaluation({
       userId,
       userName: fullName,
       userEmail: email,
+      userAddress: req.body.address || "", 
+      userSchool: req.body.school || "",
       evaluation: parsed.result,
       detailedEvaluation: parsed.detailedEvaluation,
       recommendations: parsed.recommendations,
@@ -653,7 +682,14 @@ RESPOND with valid JSON only (no markdown):
       detailedEvaluation: parsed.detailedEvaluation,
       recommendations: parsed.recommendations,
       recommendedProgram: parsed.recommendedCourse,
-      user: { _id: userId, name: fullName, email },
+      user: {
+        _id: userId,
+        name: fullName,
+        email,
+        address: req.body.address || "",
+        school: req.body.school || "",
+        preferredCourse: preferredCourse || "Undecided",
+      },
       percent: parsed.percent,
       programScores: programScores || {},
       submissionDate: new Date().toISOString(),
@@ -681,7 +717,9 @@ router.post("/save-evaluation", authMiddleware, async (req, res) => {
     const { userId, recommendedCourse } = req.body;
 
     if (!userId || !recommendedCourse) {
-      return res.status(400).json({ success: false, message: "Missing required fields." });
+      return res
+        .status(400)
+        .json({ success: false, message: "Missing required fields." });
     }
 
     if (req.user.userId.toString() !== userId) {
@@ -699,7 +737,9 @@ router.post("/save-evaluation", authMiddleware, async (req, res) => {
 // ─── GET /get-evaluations/:userId ─────────────────────────────────────────────
 router.get("/get-evaluations/:userId", authMiddleware, async (req, res) => {
   try {
-    const evaluations = await Evaluation.find({ userId: req.params.userId }).sort({
+    const evaluations = await Evaluation.find({
+      userId: req.params.userId,
+    }).sort({
       submissionDate: -1,
     });
     res.status(200).json({
